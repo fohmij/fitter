@@ -4,6 +4,9 @@ import 'fitness_forms.dart';
 import 'fitness_ui.dart';
 import 'fitness_settings.dart';
 import 'weight_chart.dart';
+import 'exercise_chart.dart';
+import 'interval_timer.dart';
+import 'fitness_time.dart';
 
 Future<void> confirmDelete(BuildContext context, VoidCallback onDelete) async {
   final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
@@ -26,7 +29,7 @@ class FitnessShell extends StatefulWidget {
 }
 
 class _FitnessShellState extends State<FitnessShell> {
-  int _tab = 0;
+  int _tab = 1;
   DateTime _selectedDate = dayOnly(DateTime.now());
   late DateTime _visibleMonth = DateTime(_selectedDate.year, _selectedDate.month);
   late DateTime _visibleWeek = startOfWeek(_selectedDate);
@@ -39,6 +42,21 @@ class _FitnessShellState extends State<FitnessShell> {
       _calendarMode = CalendarViewMode.week;
       _selectedDate = dayOnly(DateTime.now());
       _visibleWeek = startOfWeek(_selectedDate);
+      _calendarFocusRequest++;
+    });
+  }
+
+  /// Nach dem Speichern den tatsächlich eingetragenen Tag anzeigen. Der FAB
+  /// startet zwar mit heute, das Datum ist im Formular aber änderbar.
+  Future<void> _addActivityForToday() async {
+    final savedDay = await showSportForm(context, widget.store,
+        initialDate: dayOnly(DateTime.now()));
+    if (!mounted || savedDay == null) return;
+    setState(() {
+      _tab = 1;
+      _selectedDate = dayOnly(savedDay);
+      _visibleWeek = startOfWeek(savedDay);
+      _visibleMonth = DateTime(savedDay.year, savedDay.month);
       _calendarFocusRequest++;
     });
   }
@@ -81,6 +99,7 @@ class _FitnessShellState extends State<FitnessShell> {
           onDateChange: (d) => setState(() {
             _selectedDate = d;
             _visibleWeek = startOfWeek(d);
+            _visibleMonth = DateTime(d.year, d.month);
           }),
           onWeekChange: (d) => setState(() {
             // Beim Blättern denselben Wochentag im Fokus behalten.
@@ -114,17 +133,27 @@ class _FitnessShellState extends State<FitnessShell> {
           ],
         ),
         body: page,
-        // Im Bereich Tracken gibt es pro Tag einen Plus-Button.
-        // Gewicht und Rekorde können direkt über Fortschritt erfasst werden.
-        floatingActionButton: _tab == 2 ? FloatingActionButton.extended(
-          onPressed: () => _openWorkoutEditor(),
-          backgroundColor: accent,
-          foregroundColor: Colors.white,
-          elevation: 2,
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Workout erstellen',
-            style: TextStyle(fontWeight: FontWeight.w800)),
-        ) : null,
+        floatingActionButton: _tab == 1
+          ? FloatingActionButton.extended(
+              key: const Key('track-activity-fab'),
+              tooltip: 'Aktivität für heute eintragen',
+              onPressed: _addActivityForToday,
+              backgroundColor: accent,
+              foregroundColor: Colors.white,
+              elevation: 2,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Aktivität',
+                style: TextStyle(fontWeight: FontWeight.w800)),
+            )
+          : _tab == 2 ? FloatingActionButton.extended(
+              onPressed: () => _openWorkoutEditor(),
+              backgroundColor: accent,
+              foregroundColor: Colors.white,
+              elevation: 2,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Workout erstellen',
+                style: TextStyle(fontWeight: FontWeight.w800)),
+            ) : null,
         bottomNavigationBar: NavigationBar(
           selectedIndex: _tab, backgroundColor: cardColor, indicatorColor: softBlue,
           elevation: 0, height: 68,
@@ -138,8 +167,8 @@ class _FitnessShellState extends State<FitnessShell> {
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           destinations: const [
             NavigationDestination(
-              icon: Icon(Icons.show_chart_outlined),
-              selectedIcon: Icon(Icons.show_chart_outlined, color: accent),
+              icon: Icon(Icons.insights_outlined),
+              selectedIcon: Icon(Icons.insights_rounded, color: accent),
               label: 'Fortschritt',
             ),
             NavigationDestination(
@@ -263,7 +292,7 @@ List<Widget> buildOverviewSections(
         Row(children: [
           Icon(Icons.timer_outlined, size: 17, color: muted),
           SizedBox(width: 8),
-          Text('${store.thisWeekMinutes} Minuten erfasste Trainingszeit',
+          Text('${formatHms(store.thisWeekSeconds)} erfasste Trainingszeit',
             style: TextStyle(color: muted, fontWeight: FontWeight.w600, fontSize: 12)),
         ]),
       ])),
@@ -350,7 +379,7 @@ class MetricCard extends StatelessWidget {
 }
 
 String activitySummary(SportEntry entry) {
-  if (entry.kind == ActivityKind.duration) return '${entry.minutes} Min.';
+  if (entry.kind == ActivityKind.duration) return formatHms(entry.estimatedSeconds);
   final amount = entry.secondsPerSet == null
       ? '${entry.repetitions ?? 0} Wdh.'
       : formatSeconds(entry.secondsPerSet!);
@@ -362,49 +391,61 @@ class ActivityRow extends StatelessWidget {
   final SportEntry entry;
   final FitnessStore store;
   final bool emphasized;
+  final ValueChanged<DateTime>? onActivitySaved;
   ActivityRow({super.key, required this.entry, required this.store,
-    this.emphasized = false});
+    this.emphasized = false, this.onActivitySaved});
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.symmetric(vertical: 10),
+  Widget build(BuildContext context) {
+    final lightFocus = emphasized && Theme.of(context).brightness == Brightness.light;
+    final focusedText = lightFocus ? ink : Colors.white;
+    final focusedSecondary = lightFocus ? const Color(0xFF52677F) : Colors.white70;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
     child: Row(children: [
       if (emphasized)
         Container(width: 44, height: 44,
-          decoration: BoxDecoration(color: Colors.white.withValues(alpha: .12),
+          decoration: BoxDecoration(color: lightFocus
+              ? accent.withValues(alpha: .10)
+              : Colors.white.withValues(alpha: .12),
             borderRadius: BorderRadius.circular(13)),
-          child: Icon(sportIcon(entry.sport), color: Colors.white, size: 22))
+          child: Icon(sportIcon(entry.sport),
+            color: lightFocus ? accent : Colors.white, size: 22))
       else SportBubble(sport: entry.sport),
       SizedBox(width: 12),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(entry.workoutName ?? entry.exercise ?? entry.sport,
           style: TextStyle(fontWeight: emphasized ? FontWeight.w900 : FontWeight.w800,
             fontSize: emphasized ? 16 : 14,
-            color: emphasized ? Colors.white : ink)),
+            color: emphasized ? focusedText : ink)),
         SizedBox(height: 4),
         Text('${shortDate(entry.date)} · ${entry.sport} · ${activitySummary(entry)}',
-          style: TextStyle(color: emphasized ? Colors.white70 : muted,
+          style: TextStyle(color: emphasized ? focusedSecondary : muted,
             fontSize: emphasized ? 13 : 12,
             fontWeight: emphasized ? FontWeight.w600 : FontWeight.w400)),
         if (entry.kind == ActivityKind.sets && entry.exercise != null &&
             entry.workoutName != null) ...[
           SizedBox(height: 4),
           Text(entry.exercise!, style: TextStyle(
-            color: emphasized ? Colors.white70 : muted,
+            color: emphasized ? focusedSecondary : muted,
             fontSize: emphasized ? 13 : 12,
             fontWeight: emphasized ? FontWeight.w600 : FontWeight.w400)),
         ],
         if (entry.note.isNotEmpty) ...[
           SizedBox(height: 4),
           Text(entry.note, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: emphasized ? Colors.white70 : muted,
+            style: TextStyle(color: emphasized ? focusedSecondary : muted,
             fontSize: emphasized ? 13 : 12,
             fontWeight: emphasized ? FontWeight.w600 : FontWeight.w400)),
         ],
       ])),
       PopupMenuButton<String>(icon: Icon(Icons.more_horiz_rounded,
-        color: emphasized ? Colors.white70 : muted),
+        color: emphasized ? focusedSecondary : muted),
         tooltip: 'Optionen', onSelected: (value) {
-          if (value == 'edit') showSportForm(context, store, existing: entry);
+          if (value == 'edit') {
+            showSportForm(context, store, existing: entry).then((saved) {
+              if (saved != null) onActivitySaved?.call(saved);
+            });
+          }
           if (value == 'delete') confirmDelete(context, () => store.deleteActivity(entry.id));
         },
         itemBuilder: (_) => [
@@ -412,7 +453,8 @@ class ActivityRow extends StatelessWidget {
           PopupMenuItem(value: 'delete', child: Text('Löschen')),
         ]),
     ]),
-  );
+    );
+  }
 }
 
 enum CalendarViewMode { week, month }
@@ -454,6 +496,7 @@ class _CalendarPageState extends State<CalendarPage> {
   int _snapGeneration = 0;
   double _headerDragDistance = 0;
   int _headerDirection = 1;
+  late List<SportEntry> _lastActivities = widget.store.activities;
 
   @override
   void initState() {
@@ -477,12 +520,20 @@ class _CalendarPageState extends State<CalendarPage> {
     _selectionFromScroll = false;
     final requested = widget.focusRequest != oldWidget.focusRequest;
     final enteredWeekMode = oldWidget.mode != CalendarViewMode.week;
+    // FitnessStore ersetzt die Liste bei jedem Speichern/Löschen. Eine
+    // Höhenänderung verschiebt den Mittelpunkt der Tagessektion, auch wenn
+    // der Fokusrahmen bereits die korrekte neue Höhe hat.
+    final activitiesChanged = !identical(_lastActivities, widget.store.activities);
+    _lastActivities = widget.store.activities;
     if (changingWeek || (changingDate && !acceptedScrollSelection) ||
         requested || enteredWeekMode) {
       _scheduleCenter(widget.selectedDate,
           animated: !changingWeek && !enteredWeekMode);
+    } else if (activitiesChanged) {
+      // Erst nach dem neuen Layout rechnen, dann den ganzen Tag mittig
+      // einrasten lassen. Nicht während normaler Scroll-Gesten korrigieren.
+      _scheduleCenter(_focusedDay, animated: true);
     } else {
-      // Neue oder geänderte Aktivitäten können die Höhe des Tages verändern.
       _scheduleFocusMeasurement();
     }
   }
@@ -651,6 +702,17 @@ class _CalendarPageState extends State<CalendarPage> {
     _changePage(direction < 0);
   }
 
+  /// Von einem Tages-Plus oder einem bearbeiteten Eintrag aus fokussieren.
+  void _onActivitySaved(DateTime day) {
+    if (!mounted) return;
+    final savedDay = dayOnly(day);
+    if (!sameDay(widget.selectedDate, savedDay)) {
+      widget.onDateChange(savedDay);
+    } else {
+      _scheduleCenter(savedDay, animated: true);
+    }
+  }
+
   void _today() {
     final now = dayOnly(DateTime.now());
     if (widget.mode == CalendarViewMode.week) {
@@ -754,6 +816,7 @@ class _CalendarPageState extends State<CalendarPage> {
 
   Widget _weekTimeline() => LayoutBuilder(builder: (context, limits) {
     final now = dayOnly(DateTime.now());
+    final darkFocus = Theme.of(context).brightness == Brightness.dark;
     // Der Balken übernimmt die gemessene Höhe des Tages inklusive Aktivitäten.
     // Extrem volle Tage dürfen maximal den verfügbaren Viewport belegen.
     final bannerHeight = _focusHeight.clamp(0.0,
@@ -776,16 +839,18 @@ class _CalendarPageState extends State<CalendarPage> {
         child: IgnorePointer(child: Container(
           key: const Key('calendar-focus-banner'),
           decoration: BoxDecoration(
-            color: const Color(0xFF263549),
+            color: darkFocus ? const Color(0xFF263549) : const Color(0xFFEAF3FF),
             border: Border.symmetric(horizontal:
-              BorderSide(color: accent.withValues(alpha: .9), width: 1.5)),
+              BorderSide(color: accent.withValues(alpha: darkFocus ? .9 : .48),
+                width: 1.5)),
           ),
           child: Stack(children: [
             Positioned(left: 0, top: 0, bottom: 0,
               child: Container(width: 5, color: accent)),
             Positioned(right: 18, top: 8,
               child: Text(sameDay(_focusedDay, now) ? 'HEUTE' : 'IM FOKUS',
-                style: const TextStyle(color: Color(0xFFACD0FF),
+                style: TextStyle(color: darkFocus
+                    ? const Color(0xFFACD0FF) : accent,
                   fontSize: 10, fontWeight: FontWeight.w900,
                   letterSpacing: 1.0))),
           ]),
@@ -829,6 +894,7 @@ class _CalendarPageState extends State<CalendarPage> {
                         widget.onDateChange(day);
                       }
                     },
+                    onActivitySaved: _onActivitySaved,
                   ),
                 SizedBox(height: edgeSpace),
               ],
@@ -918,20 +984,27 @@ class _CalendarPageState extends State<CalendarPage> {
           ])),
         const SizedBox(height: 19),
         SectionHeading(title: fullDate(widget.selectedDate), action: 'Eintragen',
-          onAction: () => showSportForm(context, widget.store,
-            initialDate: widget.selectedDate)),
+          onAction: () async {
+            final saved = await showSportForm(context, widget.store,
+                initialDate: widget.selectedDate);
+            if (saved != null) _onActivitySaved(saved);
+          }),
         if (entries.isEmpty)
           EmptyHint(icon: Icons.event_available_outlined,
             title: 'Kein Training an diesem Tag',
             subtitle: 'Wähle einen anderen Tag oder füge eine Aktivität hinzu.',
             action: 'Sport eintragen',
-            onAction: () => showSportForm(context, widget.store,
-              initialDate: widget.selectedDate))
+            onAction: () async {
+              final saved = await showSportForm(context, widget.store,
+                  initialDate: widget.selectedDate);
+              if (saved != null) _onActivitySaved(saved);
+            })
         else
           WhiteCard(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
             child: Column(children: [
               for (var index = 0; index < entries.length; index++) ...[
-                ActivityRow(entry: entries[index], store: widget.store),
+                ActivityRow(entry: entries[index], store: widget.store,
+                  onActivitySaved: _onActivitySaved),
                 if (index != entries.length - 1) const Divider(height: 1),
               ],
             ])),
@@ -948,22 +1021,28 @@ class TimelineDaySection extends StatelessWidget {
   final bool isToday;
   final bool inBanner;
   final VoidCallback onSelect;
+  final ValueChanged<DateTime>? onActivitySaved;
   const TimelineDaySection({super.key, required this.store, required this.day,
-    required this.isToday, required this.inBanner, required this.onSelect});
+    required this.isToday, required this.inBanner, required this.onSelect,
+    this.onActivitySaved});
 
   @override
   Widget build(BuildContext context) {
     final entries = store.activities.where((e) => sameDay(e.date, day)).toList()
       ..sort((a, b) => a.date.compareTo(b.date));
-    final primary = inBanner ? Colors.white : ink;
-    final secondary = inBanner ? const Color(0xFFD0DCEB) : muted;
+    final lightFocus = inBanner && Theme.of(context).brightness == Brightness.light;
+    final primary = inBanner && !lightFocus ? Colors.white : ink;
+    final secondary = inBanner
+        ? (lightFocus ? const Color(0xFF52677F) : const Color(0xFFD0DCEB))
+        : muted;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SizedBox(height: 83, child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 5, 20, 0),
         child: Row(children: [
           Container(width: inBanner ? 10 : 8, height: inBanner ? 10 : 8,
             decoration: BoxDecoration(shape: BoxShape.circle,
-              color: inBanner ? const Color(0xFF77B6FF)
+              color: inBanner
+                ? (lightFocus ? accent : const Color(0xFF77B6FF))
                 : isToday ? accent : border)),
           const SizedBox(width: 14),
           Expanded(child: InkWell(onTap: onSelect,
@@ -979,10 +1058,13 @@ class TimelineDaySection extends StatelessWidget {
                     fontSize: inBanner ? 13 : 12,
                     fontWeight: inBanner ? FontWeight.w700 : FontWeight.w400)),
               ]))),
-          IconButton(onPressed: () => showSportForm(context, store, initialDate: day),
+          IconButton(onPressed: () async {
+              final saved = await showSportForm(context, store, initialDate: day);
+              if (saved != null) onActivitySaved?.call(saved);
+            },
             tooltip: 'Aktivität eintragen',
             icon: Icon(Icons.add_circle_outline_rounded,
-              color: inBanner ? Colors.white : accent)),
+              color: inBanner && !lightFocus ? Colors.white : accent)),
         ]),
       )),
       Padding(padding: const EdgeInsets.fromLTRB(42, 0, 20, 20),
@@ -990,7 +1072,9 @@ class TimelineDaySection extends StatelessWidget {
           ? Container(width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
               decoration: BoxDecoration(border: Border(left: BorderSide(
-                color: inBanner ? const Color(0xFF77B6FF) : border,
+                color: inBanner
+                  ? (lightFocus ? accent : const Color(0xFF77B6FF))
+                  : border,
                 width: inBanner ? 3 : 2))),
               child: Text('Noch keine Aktivität',
                 style: TextStyle(color: secondary,
@@ -999,16 +1083,23 @@ class TimelineDaySection extends StatelessWidget {
           : Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
               decoration: BoxDecoration(
-                color: inBanner ? Colors.white.withValues(alpha: .08) : cardColor,
+                color: inBanner
+                  ? (lightFocus ? Colors.white.withValues(alpha: .78)
+                      : Colors.white.withValues(alpha: .08))
+                  : cardColor,
                 borderRadius: BorderRadius.circular(15),
                 border: Border.all(color: inBanner
-                  ? Colors.white.withValues(alpha: .22) : border)),
+                  ? (lightFocus ? accent.withValues(alpha: .18)
+                      : Colors.white.withValues(alpha: .22))
+                  : border)),
               child: Column(children: [
                 for (var index = 0; index < entries.length; index++) ...[
                   ActivityRow(entry: entries[index], store: store,
-                    emphasized: inBanner),
+                    emphasized: inBanner, onActivitySaved: onActivitySaved),
                   if (index != entries.length - 1) Divider(height: 1,
-                    color: inBanner ? Colors.white24 : border),
+                    color: inBanner
+                      ? (lightFocus ? accent.withValues(alpha: .14) : Colors.white24)
+                      : border),
                 ],
               ])),
       ),
@@ -1026,6 +1117,23 @@ class WorkoutsPage extends StatelessWidget {
   Widget build(BuildContext context) => AppScrollPage(children: [
     PageIntro(title: 'Deine Workouts',
       subtitle: 'Baue Routinen, speichere Übungen und protokolliere sie mit einem Tap.'),
+    WhiteCard(child: ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(Icons.timer_outlined, color: accent),
+      title: Text('Timer', style: TextStyle(fontWeight: FontWeight.w800)),
+      trailing: Icon(Icons.keyboard_arrow_up_rounded),
+      onTap: () => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (_) => FractionallySizedBox(
+          heightFactor: 0.85,
+          child: const IntervalTimerPage(),
+        ),
+      ),
+    )),
+    SizedBox(height: 20),
     SectionHeading(title: 'Vorlagen (${store.workouts.length})',
       action: 'Neu erstellen', onAction: onCreate),
     if (store.workouts.isEmpty)
@@ -1099,6 +1207,9 @@ class ProgressPage extends StatefulWidget {
 
 class _ProgressPageState extends State<ProgressPage> {
   WeightRange _range = WeightRange.month;
+  ExerciseRange _exerciseRange = ExerciseRange.month;
+  String? _selectedSport;
+  String? _selectedExercise;
   @override
   Widget build(BuildContext context) {
     final weights = widget.store.sortedWeights;
@@ -1107,11 +1218,89 @@ class _ProgressPageState extends State<ProgressPage> {
     final first = weights.isEmpty ? null : weights.first;
     final difference = latest != null && first != null ? latest.kg - first.kg : null;
     final records = widget.store.sortedRecords;
+    final sports = exerciseProgressSports(widget.store);
+    final sport = sports.contains(_selectedSport)
+        ? _selectedSport
+        : (sports.contains('Fitness') ? 'Fitness'
+            : (sports.isEmpty ? null : sports.first));
+    final exercises = sport == null
+        ? <String>[] : exerciseNamesForSport(widget.store, sport);
+    final exercise = exercises.contains(_selectedExercise)
+        ? _selectedExercise
+        : (exercises.isEmpty ? null : exercises.first);
+    final exercisePoints = sport != null && exercise != null
+        ? exerciseProgressPoints(widget.store.activities,
+            sport: sport, exercise: exercise, range: _exerciseRange)
+        : <ExerciseProgressPoint>[];
     return AppScrollPage(children: [
       PageIntro(title: 'Fortschritt',
         subtitle: 'Regelmäßigkeit ist wichtiger als eine einzelne starke Einheit. '
           'Die Leistung folgt mit der Zeit.'),
       ...buildOverviewSections(context, widget.store, widget.onTrack),
+      const SizedBox(height: 27),
+      const SectionHeading(title: 'Übungen'),
+      WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (sports.isEmpty)
+          Text('Lege zunächst eine Sportart in den Einstellungen an.',
+            style: TextStyle(color: muted))
+        else ...[
+          DropdownButtonFormField<String>(
+            key: ValueKey('progress-sport-$sport'),
+            value: sport,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Sportart'),
+            items: sports.map((s) => DropdownMenuItem<String>(
+              value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(),
+            onChanged: (value) => setState(() {
+              _selectedSport = value;
+              _selectedExercise = null;
+            }),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: ValueKey('progress-exercise-$sport-$exercise'),
+            value: exercise,
+            isExpanded: true,
+            hint: const Text('Keine Übung vorhanden'),
+            decoration: const InputDecoration(labelText: 'Übung'),
+            items: exercises.map((e) => DropdownMenuItem<String>(
+              value: e, child: Text(e, overflow: TextOverflow.ellipsis))).toList(),
+            onChanged: exercises.isEmpty ? null : (value) =>
+                setState(() => _selectedExercise = value),
+          ),
+          const SizedBox(height: 19),
+          Text('Wiederholungen pro Satz', style: TextStyle(
+            fontSize: 14, fontWeight: FontWeight.w700, color: ink)),
+          const SizedBox(height: 10),
+          Row(children: [
+            for (final range in ExerciseRange.values)
+              Expanded(child: Center(
+                child: ChoiceChip(
+                  label: Text(range.label),
+                  selected: _exerciseRange == range,
+                  onSelected: (_) => setState(() => _exerciseRange = range),
+                ),
+              )),
+          ]),
+          const SizedBox(height: 14),
+          if (exercise == null)
+            SizedBox(height: 150, child: Center(child: Text(
+              'Noch keine Übung mit Wiederholungen eingetragen.',
+              style: TextStyle(color: muted), textAlign: TextAlign.center)))
+          else ...[
+            ExerciseChart(points: exercisePoints, range: _exerciseRange),
+            if (exercisePoints.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Zuletzt: ${exercisePoints.last.repetitionsPerSet} Wdh./Satz · '
+                '${exercisePoints.last.sets} Sätze · '
+                '${fullDate(exercisePoints.last.date)}',
+                style: TextStyle(color: muted, fontSize: 12),
+              ),
+            ],
+          ],
+        ],
+      ])),
       const SizedBox(height: 27),
       SectionHeading(title: 'Gewichtsverlauf', action: 'Hinzufügen',
         onAction: () => showWeightForm(context, widget.store)),
@@ -1214,7 +1403,9 @@ class RecordRow extends StatelessWidget {
         Text('${record.category} · ${shortDate(record.date)}',
           style: TextStyle(color: muted, fontSize: 12)),
       ])),
-      Text('${formatDecimal(record.value)} ${record.unit}',
+      Text(record.category == 'Zeit'
+          ? formatHms(storedRecordSeconds(record.value, record.unit))
+          : '${formatDecimal(record.value)} ${record.unit}',
         style: TextStyle(fontWeight: FontWeight.w800)),
       PopupMenuButton<String>(tooltip: 'Rekord-Optionen',
         onSelected: (choice) {

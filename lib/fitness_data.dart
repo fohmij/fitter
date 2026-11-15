@@ -22,6 +22,8 @@ class SportEntry {
   /// Minuten bei Dauer-Einträgen; bei Zeitintervallen berechnete Minuten.
   /// Bei Wiederholungssätzen ohne Zeitangabe bleibt der Wert 0.
   final int minutes;
+  /// Sekundengenaue Dauer. Bei alten Einträgen ohne Feld gelten die Minuten.
+  final int? durationSeconds;
   final String note;
   final String? workoutName;
   final ActivityKind kind;
@@ -32,18 +34,19 @@ class SportEntry {
   final int? restSeconds;
 
   const SportEntry({required this.id, required this.sport, required this.date,
-    required this.minutes, this.note = '', this.workoutName,
+    required this.minutes, this.durationSeconds, this.note = '', this.workoutName,
     this.kind = ActivityKind.duration, this.exercise, this.sets,
     this.repetitions, this.secondsPerSet, this.restSeconds});
 
   SetUnit get setUnit => secondsPerSet != null ? SetUnit.seconds : SetUnit.repetitions;
-  int get estimatedSeconds => kind == ActivityKind.duration ? minutes * 60 :
+  int get estimatedSeconds => kind == ActivityKind.duration ? (durationSeconds ?? minutes * 60) :
       (secondsPerSet == null ? 0 : (sets ?? 0) * secondsPerSet! +
         ((sets ?? 1) - 1) * (restSeconds ?? 0));
 
   Map<String, dynamic> toJson() => {
     'id': id, 'sport': sport, 'date': date.toIso8601String(),
-    'minutes': minutes, 'note': note, 'workoutName': workoutName,
+    'minutes': minutes, 'durationSeconds': durationSeconds,
+    'note': note, 'workoutName': workoutName,
     'kind': kind.name, 'exercise': exercise, 'sets': sets,
     'repetitions': repetitions, 'secondsPerSet': secondsPerSet,
     'restSeconds': restSeconds,
@@ -54,6 +57,7 @@ class SportEntry {
     sport: (j['sport'] == 'Krafttraining' ? 'Fitness' : j['sport']) as String,
     date: DateTime.parse(j['date'] as String),
     minutes: (j['minutes'] as num?)?.toInt() ?? 0,
+    durationSeconds: (j['durationSeconds'] as num?)?.toInt(),
     note: (j['note'] ?? '') as String, workoutName: j['workoutName'] as String?,
     kind: j['kind'] == 'sets' ? ActivityKind.sets : ActivityKind.duration,
     exercise: j['exercise'] as String?,
@@ -120,15 +124,18 @@ class WorkoutTemplate {
   final String name;
   final String sport;
   final List<WorkoutExercise> exercises;
+  /// Alte Vorlagen ohne kind waren immer Satz-/Intervallvorlagen.
+  final ActivityKind kind;
   const WorkoutTemplate({required this.id, required this.name, required this.sport,
-    required this.exercises});
+    required this.exercises, this.kind = ActivityKind.sets});
   Map<String, dynamic> toJson() => {
     'id': id, 'name': name, 'sport': sport,
-    'exercises': exercises.map((e) => e.toJson()).toList(),
+    'kind': kind.name, 'exercises': exercises.map((e) => e.toJson()).toList(),
   };
   factory WorkoutTemplate.fromJson(Map<String, dynamic> j) => WorkoutTemplate(
     id: j['id'] as String, name: j['name'] as String,
     sport: j['sport'] == 'Krafttraining' ? 'Fitness' : (j['sport'] ?? 'Fitness') as String,
+    kind: j['kind'] == 'duration' ? ActivityKind.duration : ActivityKind.sets,
     exercises: (j['exercises'] as List<dynamic>)
         .map((e) => WorkoutExercise.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
   );
@@ -311,12 +318,13 @@ class FitnessStore extends ChangeNotifier {
     return activities.where((e) => !dayOnly(e.date).isBefore(start) &&
         !dayOnly(e.date).isAfter(today)).length;
   }
-  int get thisWeekMinutes {
+  int get thisWeekSeconds {
     final today = dayOnly(DateTime.now());
     final start = startOfWeek(today);
     return activities.where((e) => !dayOnly(e.date).isBefore(start) &&
-        !dayOnly(e.date).isAfter(today)).fold(0, (sum, e) => sum + e.minutes);
+        !dayOnly(e.date).isAfter(today)).fold<int>(0, (sum, e) => sum + e.estimatedSeconds);
   }
+  int get thisWeekMinutes => (thisWeekSeconds / 60).ceil();
   Set<DateTime> get activeDays => activities.map((e) => dayOnly(e.date)).toSet();
 
   int get currentStreak {

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'fitness_time.dart';
 
 // Fitter: reduziertes Blau statt Rot, mit vollständig angepasster Dark-Palette.
 const accent = Color(0xFF2476E8);
@@ -73,7 +75,139 @@ String shortDate(DateTime date) => '${date.day}. ${monthNames[date.month - 1].su
 String fullDate(DateTime date) => '${date.day}. ${monthNames[date.month - 1]} ${date.year}';
 String formatDecimal(double n) => n == n.roundToDouble()
     ? n.toStringAsFixed(0) : n.toStringAsFixed(1).replaceAll('.', ',');
-String formatSeconds(int secs) => secs % 60 == 0 ? '${secs ~/ 60} Min.' : '$secs Sek.';
+String formatSeconds(int secs) => formatHms(secs);
+
+/// In Formularen bleibt das gespeicherte Format hh:mm:ss. Zum Bearbeiten
+/// genügen zwei Zahlenfelder für Minuten und Sekunden (Stunden sind optional).
+Widget hmsField(TextEditingController controller, {String hint = '00:01:30'}) =>
+    Builder(builder: (fieldContext) => TextField(
+      controller: controller,
+      readOnly: true,
+      showCursor: false,
+      onTap: () => _openDurationPicker(fieldContext, controller),
+      decoration: InputDecoration(
+        hintText: hint,
+        suffixIcon: const Icon(Icons.timer_outlined),
+      ),
+    ));
+
+/// Öffnet einen einfachen Dauerauswahldialog statt einer Tastatur, in der
+/// Doppelpunkte und führende Nullen eingegeben werden müssten.
+///
+/// Der Context stammt vom angetippten TextField; das Modal besitzt eigene
+/// TextController und ändert den aufrufenden Wert erst bei "Übernehmen".
+Future<void> _openDurationPicker(
+    BuildContext context, TextEditingController output) async {
+  final initial = parseHms(output.text) ?? 0;
+  final hours = TextEditingController(text: (initial ~/ 3600).toString());
+  final minutes = TextEditingController(text: ((initial % 3600) ~/ 60).toString());
+  final seconds = TextEditingController(text: (initial % 60).toString());
+  var showHours = initial >= 3600;
+  String? error;
+
+  Widget numericPart(String name, TextEditingController controller) => TextField(
+    controller: controller,
+    textAlign: TextAlign.center,
+    keyboardType: TextInputType.number,
+    inputFormatters: [
+      FilteringTextInputFormatter.digitsOnly,
+      LengthLimitingTextInputFormatter(5),
+    ],
+    decoration: InputDecoration(labelText: name, hintText: '0'),
+  );
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (sheetContext) => RouteControllers(
+      controllers: [hours, minutes, seconds],
+      child: StatefulBuilder(builder: (sheetContext, update) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetContext).bottom),
+        child: SingleChildScrollView(child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: Column(mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Dauer einstellen',
+              style: Theme.of(sheetContext).textTheme.titleLarge),
+            const SizedBox(height: 5),
+            const Text('Minuten und Sekunden einfach als Zahlen eingeben.'),
+            const SizedBox(height: 20),
+            Row(children: [
+              if (showHours) ...[
+                Expanded(child: numericPart('Stunden', hours)),
+                const SizedBox(width: 10),
+              ],
+              Expanded(child: numericPart('Minuten', minutes)),
+              const SizedBox(width: 10),
+              Expanded(child: numericPart('Sekunden', seconds)),
+            ]),
+            TextButton.icon(
+              onPressed: () => update(() {
+                showHours = !showHours;
+                if (!showHours) {
+                  final h = int.tryParse(hours.text) ?? 0;
+                  minutes.text = ((int.tryParse(minutes.text) ?? 0) + h * 60).toString();
+                  hours.text = '0';
+                }
+              }),
+              icon: Icon(showHours ? Icons.remove_circle_outline : Icons.add_circle_outline),
+              label: Text(showHours ? 'Stunden ausblenden' : 'Stunden hinzufügen'),
+            ),
+            const SizedBox(height: 8),
+            Text('Schnellauswahl', style: Theme.of(sheetContext).textTheme.labelLarge),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 5, children: [
+              for (final (label, total) in [
+                ('30 Sek.', 30), ('1 Min.', 60), ('1:30 Min.', 90),
+                ('5 Min.', 300), ('15 Min.', 900),
+              ])
+                ActionChip(label: Text(label), onPressed: () => update(() {
+                  hours.text = '0';
+                  minutes.text = (total ~/ 60).toString();
+                  seconds.text = (total % 60).toString();
+                  showHours = false;
+                  error = null;
+                })),
+            ]),
+            if (error != null) ...[
+              const SizedBox(height: 10),
+              Text(error!, style: TextStyle(
+                color: Theme.of(sheetContext).colorScheme.error)),
+            ],
+            const SizedBox(height: 20),
+            Row(children: [
+              OutlinedButton(
+                onPressed: () {
+                  output.clear();
+                  Navigator.pop(sheetContext);
+                },
+                child: const Text('Leeren'),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: FilledButton(
+                onPressed: () {
+                  final h = int.tryParse(hours.text.trim());
+                  final m = int.tryParse(minutes.text.trim());
+                  final s = int.tryParse(seconds.text.trim());
+                  if (h == null || m == null || s == null || h < 0 || m < 0 ||
+                      s < 0 || s > 59 || h > 9999 || h * 3600 + m * 60 + s > 35999999) {
+                    update(() => error = 'Gültige Zahlen eingeben (Sekunden: 0–59).');
+                    return;
+                  }
+                  output.text = formatHms(h * 3600 + m * 60 + s);
+                  Navigator.pop(sheetContext);
+                },
+                child: const Text('Übernehmen'),
+              )),
+            ]),
+          ]),
+        )),
+      )),
+    ),
+  );
+}
 
 IconData sportIcon(String sport) {
   switch (sport) {
