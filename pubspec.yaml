@@ -1,0 +1,49 @@
+name: fitter
+description: "Fitter – dein Sporttagebuch."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  flutter_localizations:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+  shared_preferences: ^2.5.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.4
+  flutter_native_splash: ^2.4.7
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/Icon.png"
+
+flutter_native_splash:
+  color: "#F8F9FD"
+  image: assets/splash_screens/fitter_splash_screen.png
+
+  color_dark: "#111925"
+  image_dark: assets/splash_screens/fitter_splash_screen.png
+
+  android: true
+  ios: true
+
+  android_12:
+    image: assets/splash_screens/fitter_splash_screen.png
+    icon_background_color: "#F8F9FD"
+    icon_background_color_dark: "#111925"
+
+flutter:
+  uses-material-design: true
