@@ -292,7 +292,7 @@ List<Widget> buildOverviewSections(
         Row(children: [
           Icon(Icons.timer_outlined, size: 17, color: muted),
           SizedBox(width: 8),
-          Text('${formatHms(store.thisWeekSeconds)} erfasste Trainingszeit',
+          Text('${formatSeconds(store.thisWeekSeconds)} erfasste Trainingszeit',
             style: TextStyle(color: muted, fontWeight: FontWeight.w600, fontSize: 12)),
         ]),
       ])),
@@ -379,7 +379,7 @@ class MetricCard extends StatelessWidget {
 }
 
 String activitySummary(SportEntry entry) {
-  if (entry.kind == ActivityKind.duration) return formatHms(entry.estimatedSeconds);
+  if (entry.kind == ActivityKind.duration) return formatSeconds(entry.estimatedSeconds);
   final amount = entry.secondsPerSet == null
       ? '${entry.repetitions ?? 0} Wdh.'
       : formatSeconds(entry.secondsPerSet!);
@@ -1228,9 +1228,13 @@ class _ProgressPageState extends State<ProgressPage> {
     final exercise = exercises.contains(_selectedExercise)
         ? _selectedExercise
         : (exercises.isEmpty ? null : exercises.first);
+    final exerciseMetric = sport != null && exercise != null
+        ? exerciseMetricForSport(widget.store, sport, exercise)
+        : ExerciseMetric.repetitions;
     final exercisePoints = sport != null && exercise != null
         ? exerciseProgressPoints(widget.store.activities,
-            sport: sport, exercise: exercise, range: _exerciseRange)
+            sport: sport, exercise: exercise, range: _exerciseRange,
+            metric: exerciseMetric)
         : <ExerciseProgressPoint>[];
     return AppScrollPage(children: [
       PageIntro(title: 'Fortschritt',
@@ -1269,7 +1273,8 @@ class _ProgressPageState extends State<ProgressPage> {
                 setState(() => _selectedExercise = value),
           ),
           const SizedBox(height: 19),
-          Text('Wiederholungen pro Satz', style: TextStyle(
+          Text(exerciseMetric == ExerciseMetric.duration
+              ? 'Satzdauer pro Satz' : 'Wiederholungen pro Satz', style: TextStyle(
             fontSize: 14, fontWeight: FontWeight.w700, color: ink)),
           const SizedBox(height: 10),
           Row(children: [
@@ -1285,14 +1290,15 @@ class _ProgressPageState extends State<ProgressPage> {
           const SizedBox(height: 14),
           if (exercise == null)
             SizedBox(height: 150, child: Center(child: Text(
-              'Noch keine Übung mit Wiederholungen eingetragen.',
+              'Noch keine Übung eingetragen.',
               style: TextStyle(color: muted), textAlign: TextAlign.center)))
           else ...[
-            ExerciseChart(points: exercisePoints, range: _exerciseRange),
+            ExerciseChart(points: exercisePoints, range: _exerciseRange,
+              metric: exerciseMetric),
             if (exercisePoints.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
-                'Zuletzt: ${exercisePoints.last.repetitionsPerSet} Wdh./Satz · '
+                'Zuletzt: ${exerciseMetric == ExerciseMetric.duration ? formatSeconds(exercisePoints.last.secondsPerSet ?? 0) : '${exercisePoints.last.repetitionsPerSet} Wdh.'} je Satz · '
                 '${exercisePoints.last.sets} Sätze · '
                 '${fullDate(exercisePoints.last.date)}',
                 style: TextStyle(color: muted, fontSize: 12),
@@ -1404,7 +1410,7 @@ class RecordRow extends StatelessWidget {
           style: TextStyle(color: muted, fontSize: 12)),
       ])),
       Text(record.category == 'Zeit'
-          ? formatHms(storedRecordSeconds(record.value, record.unit))
+          ? formatSeconds(storedRecordSeconds(record.value, record.unit))
           : '${formatDecimal(record.value)} ${record.unit}',
         style: TextStyle(fontWeight: FontWeight.w800)),
       PopupMenuButton<String>(tooltip: 'Rekord-Optionen',

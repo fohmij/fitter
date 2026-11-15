@@ -11,12 +11,16 @@ extension ExerciseRangeLabel on ExerciseRange {
   int get days => this == ExerciseRange.month ? 30 : 365;
 }
 
-/// Ein Aktivitätseintrag speichert eine Wiederholungszahl je Satz. Daher steht
-/// jeder Punkt für eine protokollierte Einheit (nicht für eine Summe aller Sätze).
+/// Die Achse passt sich dem Satztyp an: Wiederholungen oder Sekunden.
+enum ExerciseMetric { repetitions, duration }
+
+/// Jeder Punkt steht für eine protokollierte Einheit. Eine Einheit speichert
+/// bislang einen gemeinsamen Wert für die Sätze, nicht jeden Satz einzeln.
 class ExerciseProgressPoint {
   final String activityId;
   final DateTime date;
   final int repetitionsPerSet;
+  final int? secondsPerSet;
   final int sets;
 
   const ExerciseProgressPoint({
@@ -24,25 +28,34 @@ class ExerciseProgressPoint {
     required this.date,
     required this.repetitionsPerSet,
     required this.sets,
+    this.secondsPerSet,
   });
+
+  int get value => secondsPerSet ?? repetitionsPerSet;
 }
 
-bool _hasRepetitionSets(SportEntry entry) =>
+bool _hasChartableSets(SportEntry entry) =>
     entry.kind == ActivityKind.sets &&
     entry.exercise != null &&
     entry.exercise!.trim().isNotEmpty &&
-    entry.secondsPerSet == null &&
     (entry.sets ?? 0) > 0 &&
-    (entry.repetitions ?? 0) > 0;
+    (entry.secondsPerSet == null
+        ? (entry.repetitions ?? 0) > 0
+        : entry.secondsPerSet! > 0);
 
-bool _hasRepetitionExercise(WorkoutExercise exercise) =>
+bool _hasChartableExercise(WorkoutExercise exercise) =>
     exercise.name.trim().isNotEmpty &&
     exercise.sets > 0 &&
-    exercise.reps > 0 &&
-    exercise.secondsPerSet == null;
+    (exercise.secondsPerSet == null
+        ? exercise.reps > 0 : exercise.secondsPerSet! > 0);
 
-/// Aktive Sportarten bleiben auswählbar; frühere Aktivitäten/Vorlagen sind
-/// weiterhin sichtbar, auch wenn die Sportart inzwischen deaktiviert wurde.
+bool _matchesExercise(SportEntry entry, String sport, String exercise) =>
+    _hasChartableSets(entry) &&
+    entry.sport.trim().toLowerCase() == sport.trim().toLowerCase() &&
+    entry.exercise!.trim().toLowerCase() == exercise.trim().toLowerCase();
+
+/// Auch frühere Sportarten und zeitbasierte Übungen aus gespeicherten
+/// Aktivitäten und Vorlagen stehen zur Auswahl.
 List<String> exerciseProgressSports(FitnessStore store) {
   final result = <String>[];
   final normalized = <String>{};
@@ -52,18 +65,16 @@ List<String> exerciseProgressSports(FitnessStore store) {
   }
 
   for (final sport in store.availableSports) add(sport);
-  for (final entry in store.activities.where(_hasRepetitionSets)) add(entry.sport);
+  for (final entry in store.activities.where(_hasChartableSets)) add(entry.sport);
   for (final workout in store.workouts) {
     if (workout.kind == ActivityKind.sets &&
-        workout.exercises.any(_hasRepetitionExercise)) {
+        workout.exercises.any(_hasChartableExercise)) {
       add(workout.sport);
     }
   }
   return result;
 }
 
-/// Auch Übungen aus Vorlagen können gewählt werden. Ohne aufgezeichnete
-/// Wiederholungssätze zeigt das Diagramm stattdessen einen Leerzustand.
 List<String> exerciseNamesForSport(FitnessStore store, String sport) {
   final result = <String>[];
   final normalized = <String>{};
@@ -73,15 +84,15 @@ List<String> exerciseNamesForSport(FitnessStore store, String sport) {
   }
 
   for (final entry in store.activities) {
-    if (entry.sport.toLowerCase() == sport.toLowerCase() &&
-        _hasRepetitionSets(entry)) {
+    if (entry.sport.trim().toLowerCase() == sport.trim().toLowerCase() &&
+        _hasChartableSets(entry)) {
       add(entry.exercise!);
     }
   }
   for (final workout in store.workouts) {
-    if (workout.sport.toLowerCase() != sport.toLowerCase() ||
+    if (workout.sport.trim().toLowerCase() != sport.trim().toLowerCase() ||
         workout.kind != ActivityKind.sets) continue;
-    for (final exercise in workout.exercises.where(_hasRepetitionExercise)) {
+    for (final exercise in workout.exercises.where(_hasChartableExercise)) {
       add(exercise.name);
     }
   }
@@ -89,28 +100,69 @@ List<String> exerciseNamesForSport(FitnessStore store, String sport) {
   return result;
 }
 
+/// Falls derselbe Übungsname sowohl zeit- als auch wiederholungsbasierte
+/// Einträge hat, bestimmt der neueste Eintrag den angezeigten Achsentyp.
+/// So werden unterschiedliche Einheiten nie in einer Linie vermischt.
+ExerciseMetric exerciseMetricForSport(
+    FitnessStore store, String sport, String exercise) {
+  final sessions = store.activities
+      .where((entry) => _matchesExercise(entry, sport, exercise)).toList()
+    ..sort((a, b) {
+      final date = b.date.compareTo(a.date);
+      return date == 0 ? b.id.compareTo(a.id) : date;
+    });
+  if (sessions.isNotEmpty) {
+    return sessions.first.secondsPerSet != null
+        ? ExerciseMetric.duration : ExerciseMetric.repetitions;
+  }
+  for (final workout in store.workouts.reversed) {
+    if (workout.kind != ActivityKind.sets ||
+        workout.sport.trim().toLowerCase() != sport.trim().toLowerCase()) {
+      continue;
+    }
+    for (final item in workout.exercises.reversed) {
+      if (_hasChartableExercise(item) &&
+          item.name.trim().toLowerCase() == exercise.trim().toLowerCase()) {
+        return item.secondsPerSet != null
+            ? ExerciseMetric.duration : ExerciseMetric.repetitions;
+      }
+    }
+  }
+  return ExerciseMetric.repetitions;
+}
+
 List<ExerciseProgressPoint> exerciseProgressPoints(
   List<SportEntry> entries, {
   required String sport,
   required String exercise,
   required ExerciseRange range,
+  ExerciseMetric? metric,
   DateTime? referenceDate,
 }) {
   final end = dayOnly(referenceDate ?? DateTime.now());
   final start = DateTime(end.year, end.month, end.day - range.days + 1);
+  final matching = entries
+      .where((entry) => _matchesExercise(entry, sport, exercise)).toList()
+    ..sort((a, b) {
+      final date = b.date.compareTo(a.date);
+      return date == 0 ? b.id.compareTo(a.id) : date;
+    });
+  // Ohne explizite Auswahl folgt die Darstellung der neuesten protokollierten
+  // Einheit; die Fortschrittsseite übergibt denselben Typ explizit.
+  final selectedMetric = metric ??
+      (matching.isNotEmpty && matching.first.secondsPerSet != null
+          ? ExerciseMetric.duration : ExerciseMetric.repetitions);
   final filtered = <ExerciseProgressPoint>[];
-  for (final entry in entries) {
-    if (!_hasRepetitionSets(entry) ||
-        entry.sport.toLowerCase() != sport.toLowerCase() ||
-        entry.exercise!.trim().toLowerCase() != exercise.trim().toLowerCase()) {
-      continue;
-    }
+  for (final entry in matching) {
+    final isTimed = entry.secondsPerSet != null;
+    if (isTimed != (selectedMetric == ExerciseMetric.duration)) continue;
     final date = dayOnly(entry.date);
     if (date.isBefore(start) || date.isAfter(end)) continue;
     filtered.add(ExerciseProgressPoint(
       activityId: entry.id,
       date: date,
-      repetitionsPerSet: entry.repetitions!,
+      repetitionsPerSet: entry.repetitions ?? 0,
+      secondsPerSet: entry.secondsPerSet,
       sets: entry.sets!,
     ));
   }
@@ -124,14 +176,18 @@ List<ExerciseProgressPoint> exerciseProgressPoints(
 class ExerciseChart extends StatelessWidget {
   final List<ExerciseProgressPoint> points;
   final ExerciseRange range;
+  final ExerciseMetric metric;
 
-  const ExerciseChart({super.key, required this.points, required this.range});
+  const ExerciseChart({super.key, required this.points, required this.range,
+    this.metric = ExerciseMetric.repetitions});
 
   @override
   Widget build(BuildContext context) {
     if (points.isEmpty) {
       return SizedBox(height: 212, child: Center(
-        child: Text('Noch keine Wiederholungssätze in diesem Zeitraum.',
+        child: Text(metric == ExerciseMetric.duration
+            ? 'Noch keine Zeitsätze in diesem Zeitraum.'
+            : 'Noch keine Wiederholungssätze in diesem Zeitraum.',
           style: TextStyle(color: muted), textAlign: TextAlign.center),
       ));
     }
@@ -143,6 +199,7 @@ class ExerciseChart extends StatelessWidget {
         start: start,
         end: end,
         range: range,
+        metric: metric,
         lineColor: accent,
         gridColor: border,
         labelColor: muted,
@@ -158,6 +215,7 @@ class _ExerciseChartPainter extends CustomPainter {
   final DateTime start;
   final DateTime end;
   final ExerciseRange range;
+  final ExerciseMetric metric;
   final Color lineColor;
   final Color gridColor;
   final Color labelColor;
@@ -169,6 +227,7 @@ class _ExerciseChartPainter extends CustomPainter {
     required this.start,
     required this.end,
     required this.range,
+    required this.metric,
     required this.lineColor,
     required this.gridColor,
     required this.labelColor,
@@ -195,15 +254,15 @@ class _ExerciseChartPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const left = 39.0;
+    final left = metric == ExerciseMetric.duration ? 62.0 : 39.0;
     const right = 10.0;
     const top = 14.0;
     const bottom = 38.0;
     final width = math.max(1.0, size.width - left - right);
     final height = math.max(1.0, size.height - top - bottom);
 
-    final mostReps = points.map((p) => p.repetitionsPerSet).reduce(math.max);
-    final step = math.max(1, (mostReps / 4).ceil());
+    final maxValue = points.map((p) => p.value).reduce(math.max);
+    final step = math.max(1, (maxValue / 4).ceil());
     final maximum = step * 4;
     final interval = math.max(1, _dayStamp(end) - _dayStamp(start));
 
@@ -211,7 +270,9 @@ class _ExerciseChartPainter extends CustomPainter {
       final y = top + height * i / 4;
       canvas.drawLine(Offset(left, y), Offset(size.width - right, y),
         Paint()..color = gridColor..strokeWidth = 1);
-      _drawLabel(canvas, '${maximum - step * i}', Offset(2, y - 7));
+      _drawLabel(canvas, metric == ExerciseMetric.duration
+          ? formatSeconds(maximum - step * i)
+          : '${maximum - step * i}', Offset(2, y - 7));
     }
 
     const abbreviatedMonths = [
@@ -235,7 +296,7 @@ class _ExerciseChartPainter extends CustomPainter {
     Offset position(ExerciseProgressPoint point) => Offset(
       left + width * ((_dayStamp(point.date) - _dayStamp(start)) / interval)
           .clamp(0.0, 1.0),
-      top + height * (1 - point.repetitionsPerSet / maximum),
+      top + height * (1 - point.value / maximum),
     );
 
     final plotted = points.map(position).toList();
@@ -260,7 +321,8 @@ class _ExerciseChartPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ExerciseChartPainter old) =>
       old.points != points || old.start != start || old.end != end ||
-      old.range != range || old.lineColor != lineColor ||
+      old.range != range || old.metric != metric ||
+      old.lineColor != lineColor ||
       old.gridColor != gridColor || old.labelColor != labelColor ||
       old.fillColor != fillColor || old.dotBorderColor != dotBorderColor;
 }

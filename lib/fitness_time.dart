@@ -8,6 +8,16 @@ String formatHms(int totalSeconds) {
   return '$hours:$minutes:$seconds';
 }
 
+/// Kompakte Anzeige: unter einer Stunde mm:ss, ansonsten hh:mm:ss.
+/// Die Eingabe und Speicherung bleiben unabhängig davon sekundengenau.
+String formatCompactTime(int totalSeconds) {
+  final seconds = totalSeconds < 0 ? 0 : totalSeconds;
+  if (seconds >= 3600) return formatHms(seconds);
+  final minutes = (seconds ~/ 60).toString().padLeft(2, '0');
+  final remainder = (seconds % 60).toString().padLeft(2, '0');
+  return '$minutes:$remainder';
+}
+
 /// Akzeptiert ausschließlich hh:mm:ss, z.B. 00:01:30 oder 02:05:00.
 /// null bedeutet ungültige Eingabe (nicht etwa eine Zeit von 0 Sekunden).
 int? parseHms(String input) {

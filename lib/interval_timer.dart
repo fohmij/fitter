@@ -160,7 +160,7 @@ class _IntervalTimerPageState extends State<IntervalTimerPage> {
             Text(phase == 'Vorbereiten' ? phase : '$phase · Runde $round', textAlign: TextAlign.center,
               style: theme.textTheme.titleMedium?.copyWith(color: colors.onSurfaceVariant)),
             const SizedBox(height: 22),
-            FittedBox(fit: BoxFit.scaleDown, child: Text(formatHms(remaining),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(formatCompactTime(remaining),
               textAlign: TextAlign.center,
               style: theme.textTheme.displayLarge?.copyWith(
                 fontSize: 66, fontWeight: FontWeight.w800,
@@ -169,7 +169,7 @@ class _IntervalTimerPageState extends State<IntervalTimerPage> {
             FilledButton.icon(onPressed: _stop, icon: const Icon(Icons.stop_rounded),
               label: const Text('Beenden')),
           ] else ...[
-            Center(child: Text(formatHms(_loaded ? (parseHms(_work.text) ?? 45) : 45),
+            Center(child: Text(formatCompactTime(_loaded ? (parseHms(_work.text) ?? 45) : 45),
               textAlign: TextAlign.center,
               style: theme.textTheme.displayLarge?.copyWith(
                 fontSize: 60, fontWeight: FontWeight.w800,

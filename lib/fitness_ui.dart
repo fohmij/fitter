@@ -75,7 +75,7 @@ String shortDate(DateTime date) => '${date.day}. ${monthNames[date.month - 1].su
 String fullDate(DateTime date) => '${date.day}. ${monthNames[date.month - 1]} ${date.year}';
 String formatDecimal(double n) => n == n.roundToDouble()
     ? n.toStringAsFixed(0) : n.toStringAsFixed(1).replaceAll('.', ',');
-String formatSeconds(int secs) => formatHms(secs);
+String formatSeconds(int secs) => formatCompactTime(secs);
 
 /// In Formularen bleibt das gespeicherte Format hh:mm:ss. Zum Bearbeiten
 /// genügen zwei Zahlenfelder für Minuten und Sekunden (Stunden sind optional).
