@@ -66,8 +66,7 @@ class _FitnessShellState extends State<FitnessShell> {
           child: Text(widget.store.loadError!, textAlign: TextAlign.center))));
       }
       final page = switch (_tab) {
-        0 => DashboardPage(store: widget.store, onCalendar: _openCalendarToday,
-          onProgress: () => setState(() => _tab = 3)),
+        0 => ProgressPage(store: widget.store, onTrack: _openCalendarToday),
         1 => CalendarPage(store: widget.store, selectedDate: _selectedDate,
           visibleMonth: _visibleMonth, visibleWeek: _visibleWeek, mode: _calendarMode,
           focusRequest: _calendarFocusRequest,
@@ -94,9 +93,8 @@ class _FitnessShellState extends State<FitnessShell> {
             _visibleMonth = d;
             _selectedDate = DateTime(d.year, d.month, 1);
           })),
-        2 => WorkoutsPage(store: widget.store, onCreate: () => _openWorkoutEditor(),
+        _ => WorkoutsPage(store: widget.store, onCreate: () => _openWorkoutEditor(),
           onEdit: (w) => _openWorkoutEditor(workout: w)),
-        _ => ProgressPage(store: widget.store),
       };
       return Scaffold(
         appBar: AppBar(
@@ -116,27 +114,17 @@ class _FitnessShellState extends State<FitnessShell> {
           ],
         ),
         body: page,
-        // In der Wochenliste besitzt jeder Tag einen eigenen Plus-Button.
-        // Ein großes schwebendes Element würde die Aktivitäten überdecken.
-        floatingActionButton: _tab == 1 ? null : FloatingActionButton.extended(
-          onPressed: () {
-            if (_tab == 0) {
-              showSportForm(context, widget.store);
-            } else if (_tab == 1) {
-              showSportForm(context, widget.store, initialDate: _selectedDate);
-            } else if (_tab == 2) {
-              _openWorkoutEditor();
-            } else {
-              showWeightForm(context, widget.store);
-            }
-          },
-          backgroundColor: accent, foregroundColor: Colors.white, elevation: 2,
-          label: Text(switch (_tab) {
-            0 => 'Sport eintragen', 1 => 'Sport eintragen',
-            2 => 'Workout erstellen', _ => 'Gewicht erfassen',
-          }, style: TextStyle(fontWeight: FontWeight.w800)),
-          icon: Icon(Icons.add_rounded),
-        ),
+        // Im Bereich Tracken gibt es pro Tag einen Plus-Button.
+        // Gewicht und Rekorde können direkt über Fortschritt erfasst werden.
+        floatingActionButton: _tab == 2 ? FloatingActionButton.extended(
+          onPressed: () => _openWorkoutEditor(),
+          backgroundColor: accent,
+          foregroundColor: Colors.white,
+          elevation: 2,
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Workout erstellen',
+            style: TextStyle(fontWeight: FontWeight.w800)),
+        ) : null,
         bottomNavigationBar: NavigationBar(
           selectedIndex: _tab, backgroundColor: cardColor, indicatorColor: softBlue,
           elevation: 0, height: 68,
@@ -148,15 +136,22 @@ class _FitnessShellState extends State<FitnessShell> {
             }
           },
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          destinations: [
-            NavigationDestination(icon: Icon(Icons.space_dashboard_outlined),
-              selectedIcon: Icon(Icons.space_dashboard_rounded, color: accent), label: 'Übersicht'),
-            NavigationDestination(icon: Icon(Icons.calendar_month_outlined),
-              selectedIcon: Icon(Icons.calendar_month_rounded, color: accent), label: 'Kalender'),
-            NavigationDestination(icon: Icon(Icons.fitness_center_outlined),
-              selectedIcon: Icon(Icons.fitness_center_rounded, color: accent), label: 'Workouts'),
-            NavigationDestination(icon: Icon(Icons.show_chart_outlined),
-              selectedIcon: Icon(Icons.show_chart_rounded, color: accent), label: 'Fortschritt'),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.show_chart_outlined),
+              selectedIcon: Icon(Icons.show_chart_outlined, color: accent),
+              label: 'Fortschritt',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.add_circle_outline_rounded),
+              selectedIcon: Icon(Icons.add_circle_rounded, color: accent),
+              label: 'Tracken',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.fitness_center_outlined),
+              selectedIcon: Icon(Icons.fitness_center_rounded, color: accent),
+              label: 'Workouts',
+            ),
           ],
         ),
       );
@@ -190,28 +185,20 @@ class PageIntro extends StatelessWidget {
     ]);
 }
 
-class DashboardPage extends StatelessWidget {
-  final FitnessStore store;
-  final VoidCallback onCalendar;
-  final VoidCallback onProgress;
-  DashboardPage({super.key, required this.store,
-    required this.onCalendar, required this.onProgress});
-
-  @override
-  Widget build(BuildContext context) {
+/// Bausteine der früheren Übersicht: gemeinsam mit Gewicht und Rekorden
+/// innerhalb EINER scrollbaren Fortschrittsseite statt zweier Tabs.
+List<Widget> buildOverviewSections(
+    BuildContext context, FitnessStore store, VoidCallback onTrack) {
     final today = dayOnly(DateTime.now());
     final monday = today.subtract(Duration(days: today.weekday - 1));
     final days = store.activeDays;
     final recent = store.sortedActivities.take(5).toList();
-    final lastWeight = store.sortedWeights.isEmpty ? null : store.sortedWeights.last;
-    return AppScrollPage(children: [
-      PageIntro(title: 'Dein Überblick.', subtitle:
-        'Wichtiger als eine starke Einheit ist, regelmäßig etwas zu machen. Die Leistung folgt mit der Zeit.'),
+    return [
       SectionHeading(title: 'Dein Rhythmus'),
       SizedBox(height: 136, child: ListView.separated(
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
-        itemCount: 2 + store.availableSports.length,
+        itemCount: 3 + store.availableSports.length,
         separatorBuilder: (_, __) => const SizedBox(width: 10),
         itemBuilder: (context, index) {
           if (index == 0) {
@@ -222,14 +209,18 @@ class DashboardPage extends StatelessWidget {
             return RhythmMetricCard(value: '${store.currentStreak}',
               label: 'Tage in Folge', icon: Icons.local_fire_department_outlined);
           }
-          final sport = store.availableSports[index - 2];
+          if (index == 2) {
+            return RhythmMetricCard(value: '${store.longestStreak}',
+              label: 'Längste Serie · Tage', icon: Icons.emoji_events_outlined);
+          }
+          final sport = store.availableSports[index - 3];
           return RhythmMetricCard(
             value: '${store.weeklyStreakForSport(sport)}',
             label: '$sport · Wochen in Folge', icon: sportIcon(sport));
         },
       )),
       const SizedBox(height: 22),
-      SectionHeading(title: 'Deine Woche', action: 'Kalender', onAction: onCalendar),
+      SectionHeading(title: 'Deine Woche', action: 'Tracken', onAction: onTrack),
       WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: List.generate(7, (i) {
           final day = monday.add(Duration(days: i));
@@ -277,7 +268,7 @@ class DashboardPage extends StatelessWidget {
         ]),
       ])),
       SizedBox(height: 27),
-      SectionHeading(title: 'Zuletzt gemacht', action: 'Alle ansehen', onAction: onCalendar),
+      SectionHeading(title: 'Zuletzt gemacht', action: 'Alle ansehen', onAction: onTrack),
       if (recent.isEmpty)
         EmptyHint(icon: Icons.calendar_today_outlined, title: 'Dein Sporttagebuch startet hier',
           subtitle: 'Trag dein erstes Training ein und mach deine Routine sichtbar.',
@@ -289,24 +280,7 @@ class DashboardPage extends StatelessWidget {
             ActivityRow(entry: recent[i], store: store),
             if (i != recent.length - 1) Divider(height: 1),
           ]])),
-      SizedBox(height: 27),
-      SectionHeading(title: 'Fortschritt', action: 'Statistiken', onAction: onProgress),
-      InkWell(onTap: onProgress, borderRadius: BorderRadius.circular(20),
-        child: WhiteCard(child: Row(children: [
-          Container(width: 48, height: 48, decoration: BoxDecoration(color: softBlue,
-            borderRadius: BorderRadius.circular(15)),
-            child: Icon(Icons.monitor_weight_outlined, color: accent)),
-          SizedBox(width: 14),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Aktuelles Gewicht', style: TextStyle(color: muted, fontSize: 12)),
-            SizedBox(height: 4),
-            Text(lastWeight == null ? 'Noch kein Eintrag' : '${formatDecimal(lastWeight.kg)} kg',
-              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-          ])),
-          Icon(Icons.chevron_right_rounded, color: muted),
-        ]))),
-    ]);
-  }
+    ];
 }
 
 Future<void> showWeeklyGoalDialog(BuildContext context, FitnessStore store) async {
@@ -703,7 +677,7 @@ class _CalendarPageState extends State<CalendarPage> {
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
           child: Column(children: [
             Row(children: [
-              const Expanded(child: Text('Kalender', style: TextStyle(
+              const Expanded(child: Text('Tracken', style: TextStyle(
                 fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: -.7))),
               Container(padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(color: cardColor,
@@ -1117,7 +1091,8 @@ class WorkoutsPage extends StatelessWidget {
 
 class ProgressPage extends StatefulWidget {
   final FitnessStore store;
-  ProgressPage({super.key, required this.store});
+  final VoidCallback onTrack;
+  ProgressPage({super.key, required this.store, required this.onTrack});
   @override
   State<ProgressPage> createState() => _ProgressPageState();
 }
@@ -1133,8 +1108,11 @@ class _ProgressPageState extends State<ProgressPage> {
     final difference = latest != null && first != null ? latest.kg - first.kg : null;
     final records = widget.store.sortedRecords;
     return AppScrollPage(children: [
-      PageIntro(title: 'Dein Fortschritt',
-        subtitle: 'Gewicht, Bestleistungen und die kleinen Schritte dazwischen.'),
+      PageIntro(title: 'Fortschritt',
+        subtitle: 'Regelmäßigkeit ist wichtiger als eine einzelne starke Einheit. '
+          'Die Leistung folgt mit der Zeit.'),
+      ...buildOverviewSections(context, widget.store, widget.onTrack),
+      const SizedBox(height: 27),
       SectionHeading(title: 'Gewichtsverlauf', action: 'Hinzufügen',
         onAction: () => showWeightForm(context, widget.store)),
       WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1200,15 +1178,6 @@ class _ProgressPageState extends State<ProgressPage> {
             ],
           ])),
       ],
-      SizedBox(height: 28),
-      SectionHeading(title: 'Deine Streaks'),
-      Row(children: [
-        Expanded(child: MetricCard(value: '${widget.store.currentStreak}',
-          label: 'Aktuelle Streak · Tage', icon: Icons.local_fire_department_rounded)),
-        SizedBox(width: 12),
-        Expanded(child: MetricCard(value: '${widget.store.longestStreak}',
-          label: 'Längste Streak · Tage', icon: Icons.emoji_events_outlined)),
-      ]),
       SizedBox(height: 28),
       SectionHeading(title: 'Persönliche Rekorde', action: 'Neuer Rekord',
         onAction: () => showRecordForm(context, widget.store)),
