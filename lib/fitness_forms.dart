@@ -303,13 +303,15 @@ Future<void> showWeightForm(BuildContext context, FitnessStore store,
     {WeightEntry? existing}) async {
   final value = TextEditingController(
     text: existing == null ? '' : formatDecimal(existing.kg));
+  final note = TextEditingController(text: existing?.note ?? '');
   var date = existing?.date ?? DateTime.now();
+  WeightTimeOfDay? timeOfDay = existing?.timeOfDay;
   await showModalBottomSheet<void>(
     context: context, isScrollControlled: true, useSafeArea: true,
     backgroundColor: cardColor,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
     builder: (sheetContext) => RouteControllers(
-      controllers: [value],
+      controllers: [value, note],
       child: StatefulBuilder(builder: (sheetContext, setSheetState) =>
       modalFrame(sheetContext, title: existing == null ? 'Gewicht erfassen' : 'Gewicht bearbeiten', children: [
         formLabel('Gewicht in Kilogramm'),
@@ -324,6 +326,27 @@ Future<void> showWeightForm(BuildContext context, FitnessStore store,
             lastDate: DateTime.now().add(Duration(days: 365)));
           if (next != null) setSheetState(() => date = next);
         }),
+        SizedBox(height: 18),
+        formLabel('Tageszeit (optional)'),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          for (final option in WeightTimeOfDay.values)
+            ChoiceChip(
+              label: Text(option.label),
+              selected: timeOfDay == option,
+              onSelected: (selected) => setSheetState(() {
+                timeOfDay = selected ? option : null;
+              }),
+            ),
+        ]),
+        SizedBox(height: 18),
+        formLabel('Notiz (optional)'),
+        TextField(
+          controller: note,
+          minLines: 2,
+          maxLines: 4,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(hintText: 'z. B. nach dem Frühstück'),
+        ),
         SizedBox(height: 25),
         ElevatedButton(onPressed: () {
           final kg = double.tryParse(value.text.trim().replaceAll(',', '.'));
@@ -331,7 +354,10 @@ Future<void> showWeightForm(BuildContext context, FitnessStore store,
             formError(sheetContext, 'Bitte ein gültiges Gewicht eingeben.');
             return;
           }
-          store.saveWeight(WeightEntry(id: existing?.id ?? newId(), date: date, kg: kg));
+          store.saveWeight(WeightEntry(
+            id: existing?.id ?? newId(), date: date, kg: kg,
+            timeOfDay: timeOfDay, note: note.text.trim(),
+          ));
           Navigator.of(sheetContext).pop();
         }, child: Text('Gewicht speichern')),
       ]))),

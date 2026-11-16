@@ -68,14 +68,46 @@ class SportEntry {
   );
 }
 
+/// Optionale Tageszeit einer Gewichtsmessung.
+/// Ältere Einträge haben noch keine Tageszeit und bleiben unverändert lesbar.
+enum WeightTimeOfDay { morning, midday, evening }
+
+extension WeightTimeOfDayLabel on WeightTimeOfDay {
+  String get label => switch (this) {
+    WeightTimeOfDay.morning => 'Morgens',
+    WeightTimeOfDay.midday => 'Mittags',
+    WeightTimeOfDay.evening => 'Abends',
+  };
+}
+
 class WeightEntry {
   final String id;
   final DateTime date;
   final double kg;
-  const WeightEntry({required this.id, required this.date, required this.kg});
-  Map<String, dynamic> toJson() => {'id': id, 'date': date.toIso8601String(), 'kg': kg};
+  final WeightTimeOfDay? timeOfDay;
+  final String note;
+
+  const WeightEntry({
+    required this.id, required this.date, required this.kg,
+    this.timeOfDay, this.note = '',
+  });
+
+  Map<String, dynamic> toJson() => {
+    'id': id, 'date': date.toIso8601String(), 'kg': kg,
+    'timeOfDay': timeOfDay?.name, 'note': note,
+  };
+
   factory WeightEntry.fromJson(Map<String, dynamic> j) => WeightEntry(
-    id: j['id'] as String, date: DateTime.parse(j['date'] as String), kg: (j['kg'] as num).toDouble(),
+    id: j['id'] as String,
+    date: DateTime.parse(j['date'] as String),
+    kg: (j['kg'] as num).toDouble(),
+    timeOfDay: switch (j['timeOfDay']) {
+      'morning' => WeightTimeOfDay.morning,
+      'midday' => WeightTimeOfDay.midday,
+      'evening' => WeightTimeOfDay.evening,
+      _ => null,
+    },
+    note: j['note'] is String ? j['note'] as String : '',
   );
 }
 

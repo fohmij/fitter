@@ -1322,7 +1322,8 @@ class _ProgressPageState extends State<ProgressPage> {
                   style: TextStyle(color: muted, fontWeight: FontWeight.w600, fontSize: 12))),
           ]),
           SizedBox(height: 5),
-          Text('Zuletzt gemessen am ${fullDate(latest.date)}',
+          Text('Zuletzt gemessen am ${fullDate(latest.date)}'
+              '${latest.timeOfDay == null ? '' : ' · ${latest.timeOfDay!.label}'}',
             style: TextStyle(color: muted, fontSize: 12)),
         ] else
           Text('Noch kein Gewicht erfasst',
@@ -1355,8 +1356,26 @@ class _ProgressPageState extends State<ProgressPage> {
               Row(children: [
                 Icon(Icons.monitor_weight_outlined, color: muted, size: 21),
                 SizedBox(width: 12),
-                Expanded(child: Text(fullDate(recentWeights[i].date),
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(fullDate(recentWeights[i].date),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    if (recentWeights[i].timeOfDay != null ||
+                        recentWeights[i].note.isNotEmpty) ...[
+                      SizedBox(height: 3),
+                      Text([
+                        if (recentWeights[i].timeOfDay != null)
+                          recentWeights[i].timeOfDay!.label,
+                        if (recentWeights[i].note.isNotEmpty)
+                          recentWeights[i].note,
+                      ].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: muted, fontSize: 12)),
+                    ],
+                  ],
+                )),
                 Text('${formatDecimal(recentWeights[i].kg)} kg',
                   style: TextStyle(fontWeight: FontWeight.w800)),
                 PopupMenuButton<String>(tooltip: 'Gewicht-Optionen',
