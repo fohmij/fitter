@@ -10,6 +10,11 @@ DateTime startOfWeek(DateTime day) => DateTime(day.year, day.month, day.day - da
 /// Nur diese vier Sportarten erscheinen bei einer frischen Installation.
 const defaultSports = <String>['Fitness', 'Radfahren', 'Schwimmen', 'Laufen'];
 
+/// Stabile IDs, damit sich die Reihenfolge bei späteren Updates übernehmen lässt.
+const defaultProgressSectionOrder = <String>[
+  'rhythm', 'week', 'recent', 'exercises', 'weight', 'records',
+];
+
 enum AppAppearance { system, light, dark }
 
 enum ActivityKind { duration, sets }
@@ -186,6 +191,10 @@ class FitnessStore extends ChangeNotifier {
   // Deaktivierte Standards werden dauerhaft gespeichert und sind wieder hinzufügbar.
   List<String> disabledDefaultSports = [];
   int weeklyGoal = 3;
+  /// Optionale Referenzlinien im Gewichtsdiagramm (kg).
+  double? weightStartKg;
+  double? weightGoalKg;
+  List<String> progressSectionOrder = [...defaultProgressSectionOrder];
   AppAppearance appearance = AppAppearance.system;
   bool loading = true;
   String? loadError;
@@ -202,6 +211,16 @@ class FitnessStore extends ChangeNotifier {
       if (raw != null) {
         final j = jsonDecode(raw) as Map<String, dynamic>;
         weeklyGoal = ((j['weeklyGoal'] as num?)?.toInt() ?? 3).clamp(1, 7).toInt();
+        weightStartKg = (j['weightStartKg'] as num?)?.toDouble();
+        weightGoalKg = (j['weightGoalKg'] as num?)?.toDouble();
+        final savedSections = (j['progressSectionOrder'] as List<dynamic>? ?? [])
+            .whereType<String>()
+            .where(defaultProgressSectionOrder.contains)
+            .toSet().toList();
+        progressSectionOrder = [
+          ...savedSections,
+          ...defaultProgressSectionOrder.where((id) => !savedSections.contains(id)),
+        ];
         // Alte Light-/Dark-Einstellung übernehmen, wenn noch kein Dropdown-Wert existiert.
         appearance = switch (j['appearance']) {
           'light' => AppAppearance.light,
@@ -250,6 +269,9 @@ class FitnessStore extends ChangeNotifier {
     notifyListeners();
     final payload = jsonEncode({
       'weeklyGoal': weeklyGoal,
+      'weightStartKg': weightStartKg,
+      'weightGoalKg': weightGoalKg,
+      'progressSectionOrder': progressSectionOrder,
       'appearance': appearance.name,
       'customSports': customSports,
       'disabledDefaultSports': disabledDefaultSports,
@@ -312,12 +334,33 @@ class FitnessStore extends ChangeNotifier {
       calculateWeeklySportStreak(activities, sport, referenceDate: referenceDate);
 
   void setWeeklyGoal(int value) { weeklyGoal = value.clamp(1, 7).toInt(); _commit(); }
+
+  /// Reihenfolge der kompletten Fortschrittsabschnitte dauerhaft speichern.
+  void reorderProgressSections(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= progressSectionOrder.length ||
+        newIndex < 0 || newIndex > progressSectionOrder.length) return;
+    if (newIndex > oldIndex) newIndex--;
+    if (oldIndex == newIndex) return;
+    final reordered = [...progressSectionOrder];
+    final moved = reordered.removeAt(oldIndex);
+    reordered.insert(newIndex, moved);
+    progressSectionOrder = reordered;
+    _commit();
+  }
   void saveActivity(SportEntry value) {
     activities = [...activities.where((e) => e.id != value.id), value]; _commit();
   }
   void deleteActivity(String id) {
     activities = activities.where((e) => e.id != id).toList(); _commit();
   }
+  /// Beide Referenzlinien können unabhängig gesetzt oder entfernt werden.
+  void setWeightReferenceLines({double? startKg, double? goalKg}) {
+    if (weightStartKg == startKg && weightGoalKg == goalKg) return;
+    weightStartKg = startKg;
+    weightGoalKg = goalKg;
+    _commit();
+  }
+
   void saveWeight(WeightEntry value) {
     weights = [...weights.where((e) => e.id != value.id), value]; _commit();
   }

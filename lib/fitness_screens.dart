@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'fitness_data.dart';
 import 'fitness_forms.dart';
@@ -30,6 +31,7 @@ class FitnessShell extends StatefulWidget {
 
 class _FitnessShellState extends State<FitnessShell> {
   int _tab = 1;
+  bool _editingProgressSections = false;
   DateTime _selectedDate = dayOnly(DateTime.now());
   late DateTime _visibleMonth = DateTime(_selectedDate.year, _selectedDate.month);
   late DateTime _visibleWeek = startOfWeek(_selectedDate);
@@ -39,6 +41,7 @@ class _FitnessShellState extends State<FitnessShell> {
   void _openCalendarToday() {
     setState(() {
       _tab = 1;
+      _editingProgressSections = false;
       _calendarMode = CalendarViewMode.week;
       _selectedDate = dayOnly(DateTime.now());
       _visibleWeek = startOfWeek(_selectedDate);
@@ -54,6 +57,7 @@ class _FitnessShellState extends State<FitnessShell> {
     if (!mounted || savedDay == null) return;
     setState(() {
       _tab = 1;
+      _editingProgressSections = false;
       _selectedDate = dayOnly(savedDay);
       _visibleWeek = startOfWeek(savedDay);
       _visibleMonth = DateTime(savedDay.year, savedDay.month);
@@ -84,7 +88,8 @@ class _FitnessShellState extends State<FitnessShell> {
           child: Text(widget.store.loadError!, textAlign: TextAlign.center))));
       }
       final page = switch (_tab) {
-        0 => ProgressPage(store: widget.store, onTrack: _openCalendarToday),
+        0 => ProgressPage(store: widget.store, onTrack: _openCalendarToday,
+          editing: _editingProgressSections),
         1 => CalendarPage(store: widget.store, selectedDate: _selectedDate,
           visibleMonth: _visibleMonth, visibleWeek: _visibleWeek, mode: _calendarMode,
           focusRequest: _calendarFocusRequest,
@@ -126,6 +131,15 @@ class _FitnessShellState extends State<FitnessShell> {
             Padding(padding: EdgeInsets.only(right: 4),
               child: Center(child: Text(shortDate(DateTime.now()),
                 style: TextStyle(color: muted, fontSize: 12, fontWeight: FontWeight.w700)))),
+            if (_tab == 0)
+              IconButton(
+                tooltip: _editingProgressSections
+                    ? 'Anordnung fertig' : 'Abschnitte anordnen',
+                icon: Icon(_editingProgressSections
+                    ? Icons.check_rounded : Icons.edit_outlined),
+                onPressed: () => setState(() =>
+                    _editingProgressSections = !_editingProgressSections),
+              ),
             IconButton(tooltip: 'Einstellungen', icon: Icon(Icons.settings_outlined),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => SettingsPage(store: widget.store)))),
@@ -161,7 +175,10 @@ class _FitnessShellState extends State<FitnessShell> {
             if (i == 1) {
               _openCalendarToday();
             } else {
-              setState(() => _tab = i);
+              setState(() {
+                _tab = i;
+                _editingProgressSections = false;
+              });
             }
           },
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
@@ -216,13 +233,14 @@ class PageIntro extends StatelessWidget {
 
 /// Bausteine der früheren Übersicht: gemeinsam mit Gewicht und Rekorden
 /// innerhalb EINER scrollbaren Fortschrittsseite statt zweier Tabs.
-List<Widget> buildOverviewSections(
+Map<String, List<Widget>> buildOverviewSections(
     BuildContext context, FitnessStore store, VoidCallback onTrack) {
     final today = dayOnly(DateTime.now());
     final monday = today.subtract(Duration(days: today.weekday - 1));
     final days = store.activeDays;
     final recent = store.sortedActivities.take(5).toList();
-    return [
+    return {
+      'rhythm': [
       SectionHeading(title: 'Dein Rhythmus'),
       SizedBox(height: 136, child: ListView.separated(
         scrollDirection: Axis.horizontal,
@@ -248,7 +266,8 @@ List<Widget> buildOverviewSections(
             label: '$sport · Wochen in Folge', icon: sportIcon(sport));
         },
       )),
-      const SizedBox(height: 22),
+      ],
+      'week': [
       SectionHeading(title: 'Deine Woche', action: 'Tracken', onAction: onTrack),
       WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: List.generate(7, (i) {
@@ -296,7 +315,8 @@ List<Widget> buildOverviewSections(
             style: TextStyle(color: muted, fontWeight: FontWeight.w600, fontSize: 12)),
         ]),
       ])),
-      SizedBox(height: 27),
+      ],
+      'recent': [
       SectionHeading(title: 'Zuletzt gemacht', action: 'Alle ansehen', onAction: onTrack),
       if (recent.isEmpty)
         EmptyHint(icon: Icons.calendar_today_outlined, title: 'Dein Sporttagebuch startet hier',
@@ -309,7 +329,8 @@ List<Widget> buildOverviewSections(
             ActivityRow(entry: recent[i], store: store),
             if (i != recent.length - 1) Divider(height: 1),
           ]])),
-    ];
+      ],
+    };
 }
 
 Future<void> showWeeklyGoalDialog(BuildContext context, FitnessStore store) async {
@@ -1200,23 +1221,355 @@ class WorkoutsPage extends StatelessWidget {
 class ProgressPage extends StatefulWidget {
   final FitnessStore store;
   final VoidCallback onTrack;
-  ProgressPage({super.key, required this.store, required this.onTrack});
+  final bool editing;
+  ProgressPage({super.key, required this.store, required this.onTrack,
+    this.editing = false});
   @override
   State<ProgressPage> createState() => _ProgressPageState();
 }
 
 class _ProgressPageState extends State<ProgressPage> {
   WeightRange _range = WeightRange.month;
+  bool _weightBackVisible = false;
+  // Das Icon folgt der Kartendrehung erst nach Ende der Animation.
+  bool _weightIconBackVisible = false;
+  double _weightSwipeDistance = 0;
   ExerciseRange _exerciseRange = ExerciseRange.month;
   String? _selectedSport;
   String? _selectedExercise;
-  @override
-  Widget build(BuildContext context) {
-    final weights = widget.store.sortedWeights;
-    final recentWeights = weights.reversed.take(4).toList();
+
+  /// Die Karte zeigt vorne den Gewichtsverlauf, hinten die letzten fünf
+  /// Messungen. Beide Seiten haben exakt dieselbe Höhe und Breite.
+  Widget _buildWeightCard(List<WeightEntry> weights) {
     final latest = weights.isEmpty ? null : weights.last;
     final first = weights.isEmpty ? null : weights.first;
-    final difference = latest != null && first != null ? latest.kg - first.kg : null;
+    final difference = latest == null || first == null
+        ? null : latest.kg - first.kg;
+    // Auch bei größerer Systemschrift bleibt Platz für Diagramm und Historie.
+    final height = MediaQuery.textScalerOf(context)
+        .scale(380.0).clamp(380.0, 760.0).toDouble();
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: (_) => _weightSwipeDistance = 0,
+      onHorizontalDragUpdate: (details) =>
+          _weightSwipeDistance += details.primaryDelta ?? 0,
+      onHorizontalDragEnd: (details) {
+        final distance = _weightSwipeDistance.abs();
+        _weightSwipeDistance = 0;
+        if (distance >= 45 ||
+            (details.primaryVelocity?.abs() ?? 0) >= 550) {
+          _toggleWeightCard();
+        }
+      },
+      onHorizontalDragCancel: () => _weightSwipeDistance = 0,
+      child: SizedBox(
+        height: height,
+        width: double.infinity,
+        child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(begin: 0.0, end: _weightBackVisible ? 1.0 : 0.0),
+        duration: const Duration(milliseconds: 430),
+        curve: Curves.easeInOutCubic,
+        onEnd: () {
+          if (mounted && _weightIconBackVisible != _weightBackVisible) {
+            setState(() => _weightIconBackVisible = _weightBackVisible);
+          }
+        },
+        builder: (context, progress, _) {
+          final showBack = progress >= .5;
+          return Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..setEntry(3, 2, 0.001)
+              ..rotateY(progress * math.pi),
+            child: Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..rotateY(showBack ? math.pi : 0),
+              child: showBack
+                  ? _weightCardBack(weights.reversed.take(5).toList())
+                  : _weightCardFront(weights, latest, difference),
+            ),
+          );
+        },
+        ),
+      ),
+    );
+  }
+
+  void _toggleWeightCard() =>
+      setState(() => _weightBackVisible = !_weightBackVisible);
+
+  Widget _flipWeightButton() => IconButton(
+    tooltip: _weightIconBackVisible
+        ? 'Gewichtsdiagramm anzeigen' : 'Letzte fünf Gewichtsdaten anzeigen',
+    icon: Icon(_weightIconBackVisible
+        ? Icons.show_chart_rounded : Icons.list_rounded),
+    color: accent,
+    onPressed: _toggleWeightCard,
+  );
+
+  /// Die Daten werden erst geändert, wenn das Bottom Sheet komplett aus dem
+  /// Navigator entfernt ist. Dadurch wird die Fortschrittsseite nicht während
+  /// der laufenden Schließanimation neu aufgebaut.
+  Future<void> _editWeightReferenceLines() async {
+    ModalRoute<List<double?>>? sheetRoute;
+    final values = await showModalBottomSheet<List<double?>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: cardColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (sheetContext) {
+        sheetRoute ??= ModalRoute.of<List<double?>>(sheetContext);
+        return _WeightReferenceLinesSheet(
+          startKg: widget.store.weightStartKg,
+          goalKg: widget.store.weightGoalKg,
+        );
+      },
+    );
+    if (values == null) return;
+    // showModalBottomSheet liefert das Ergebnis schon beim Pop zurück, während
+    // die Route noch animiert. completed wartet auf das tatsächliche Entfernen.
+    if (sheetRoute != null) await sheetRoute!.completed;
+    if (!mounted) return;
+    widget.store.setWeightReferenceLines(
+      startKg: values[0],
+      goalKg: values[1],
+    );
+  }
+
+  Widget _weightCardFront(
+      List<WeightEntry> weights, WeightEntry? latest, double? difference) {
+    return WhiteCard(child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (latest != null) ...[
+                Text('${formatDecimal(latest.kg)} kg', style: const TextStyle(
+                  fontSize: 29, fontWeight: FontWeight.w900,
+                  letterSpacing: -.7)),
+                if (difference != null && weights.length >= 2)
+                  Text('${difference > 0 ? '+' : ''}${formatDecimal(difference)} kg gesamt',
+                    style: TextStyle(color: muted, fontWeight: FontWeight.w600,
+                      fontSize: 12)),
+                const SizedBox(height: 5),
+                Text('Zuletzt gemessen am ${fullDate(latest.date)}'
+                    '${latest.timeOfDay == null ? '' : ' · ${latest.timeOfDay!.label}'}',
+                  style: TextStyle(color: muted, fontSize: 12)),
+              ] else
+                const Padding(
+                  padding: EdgeInsets.only(top: 10),
+                  child: Text('Noch kein Gewicht erfasst',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                ),
+            ],
+          )),
+          IconButton(
+            tooltip: 'Start- und Zielgewicht einstellen',
+            icon: const Icon(Icons.tune_rounded),
+            color: accent,
+            onPressed: _editWeightReferenceLines,
+          ),
+          _flipWeightButton(),
+        ]),
+        // Fester Abstand: Die Zeitraum-Auswahl soll direkt auf die
+        // Messungsinformation folgen, nicht an den Kartenboden rutschen.
+        const SizedBox(height: 12),
+        Row(children: [
+          for (final (index, range) in WeightRange.values.indexed) ...[
+            if (index != 0) const SizedBox(width: 3),
+            Expanded(child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _range = range),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: _range == range ? softBlue : surface,
+                  borderRadius: BorderRadius.circular(12)),
+                child: Text(range.label, textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                    color: _range == range ? accent : muted)),
+              ),
+            )),
+          ],
+        ]),
+        const SizedBox(height: 12),
+        WeightChart(
+          entries: weights,
+          range: _range,
+          startWeightKg: widget.store.weightStartKg,
+          goalWeightKg: widget.store.weightGoalKg,
+        ),
+      ],
+    ));
+  }
+
+  Widget _weightCardBack(List<WeightEntry> recentWeights) {
+    return WhiteCard(child: Column(children: [
+      Row(children: [
+        const Expanded(child: Text('Letzte 5 Messungen', style: TextStyle(
+          fontSize: 17, fontWeight: FontWeight.w800))),
+        _flipWeightButton(),
+      ]),
+      const SizedBox(height: 4),
+      Expanded(child: recentWeights.isEmpty
+        ? Center(child: Text('Noch keine Gewichtsdaten vorhanden.',
+            textAlign: TextAlign.center, style: TextStyle(color: muted)))
+        : ListView.separated(
+            padding: EdgeInsets.zero,
+            itemCount: recentWeights.length,
+            itemBuilder: (context, index) =>
+                _weightHistoryRow(context, recentWeights[index], compact: true),
+            separatorBuilder: (_, __) => const Divider(height: 1),
+          )),
+      const SizedBox(height: 8),
+      SizedBox(width: double.infinity, child: OutlinedButton.icon(
+        onPressed: _showWeightHistory,
+        icon: const Icon(Icons.history_rounded, size: 19),
+        label: const Text('Alle Daten'),
+      )),
+    ]));
+  }
+
+  Widget _weightHistoryRow(BuildContext context, WeightEntry entry,
+      {bool compact = false}) {
+    final details = <String>[
+      if (entry.timeOfDay != null) entry.timeOfDay!.label,
+      if (entry.note.isNotEmpty) entry.note,
+    ];
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: compact ? 4 : 8),
+      child: Row(children: [
+        Expanded(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(fullDate(entry.date),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+            if (details.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(details.join(' · '), maxLines: compact ? 1 : 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: compact ? 11 : 12, color: muted)),
+            ],
+          ],
+        )),
+        const SizedBox(width: 8),
+        Text('${formatDecimal(entry.kg)} kg',
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+        SizedBox(width: 44, height: 44, child: PopupMenuButton<String>(
+          tooltip: 'Gewicht-Optionen',
+          iconSize: 20,
+          padding: EdgeInsets.zero,
+          onSelected: (choice) {
+            if (choice == 'edit') {
+              showWeightForm(context, widget.store, existing: entry);
+            } else if (choice == 'delete') {
+              confirmDelete(context, () => widget.store.deleteWeight(entry.id));
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
+            PopupMenuItem(value: 'delete', child: Text('Löschen')),
+          ],
+          icon: Icon(Icons.more_horiz_rounded, color: muted),
+        )),
+      ]),
+    );
+  }
+
+  /// Die Kalender-Historie verwendet dieselbe Monatsnavigation wie Tracken.
+  void _showWeightHistory() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: cardColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (_) => _WeightHistorySheet(
+        store: widget.store,
+        rowBuilder: (context, entry) => _weightHistoryRow(context, entry),
+      ),
+    );
+  }
+
+  Widget _buildReorderView() {
+    const labels = <String, String>{
+      'rhythm': 'Dein Rhythmus',
+      'week': 'Deine Woche',
+      'recent': 'Zuletzt gemacht',
+      'exercises': 'Übungen',
+      'weight': 'Gewichtsverlauf',
+      'records': 'Persönliche Rekorde',
+    };
+    const icons = <String, IconData>{
+      'rhythm': Icons.local_fire_department_outlined,
+      'week': Icons.calendar_view_week_outlined,
+      'recent': Icons.history_rounded,
+      'exercises': Icons.fitness_center_outlined,
+      'weight': Icons.monitor_weight_outlined,
+      'records': Icons.emoji_events_outlined,
+    };
+    final order = widget.store.progressSectionOrder;
+    return Center(child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 680),
+      child: ReorderableListView.builder(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+        buildDefaultDragHandles: false,
+        header: Padding(
+          padding: const EdgeInsets.only(top: 17, bottom: 18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Abschnitte anordnen', style: TextStyle(
+              fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: -1)),
+            const SizedBox(height: 8),
+            Text('Am Griff ziehen, um die Reihenfolge zu ändern.',
+              style: TextStyle(color: muted, fontSize: 13)),
+          ]),
+        ),
+        itemCount: order.length,
+        onReorder: widget.store.reorderProgressSections,
+        itemBuilder: (context, index) {
+          final id = order[index];
+          return Padding(
+            key: ValueKey('progress-section-$id'),
+            padding: const EdgeInsets.only(bottom: 9),
+            child: Material(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(15),
+              child: SizedBox(height: 70, child: Row(children: [
+                const SizedBox(width: 17),
+                Icon(icons[id]!, color: muted, size: 25),
+                const SizedBox(width: 19),
+                Expanded(child: Text(labels[id]!, style: const TextStyle(
+                  fontWeight: FontWeight.w700, fontSize: 16))),
+                ReorderableDragStartListener(
+                  index: index,
+                  child: Tooltip(
+                    message: '${labels[id]} verschieben',
+                    child: SizedBox(width: 64, height: 70,
+                      child: Icon(Icons.drag_indicator_rounded,
+                        color: muted, size: 28)),
+                  ),
+                ),
+              ])),
+            ),
+          );
+        },
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.editing) return _buildReorderView();
+    final weights = widget.store.sortedWeights;
     final records = widget.store.sortedRecords;
     final sports = exerciseProgressSports(widget.store);
     final sport = sports.contains(_selectedSport)
@@ -1236,29 +1589,30 @@ class _ProgressPageState extends State<ProgressPage> {
             sport: sport, exercise: exercise, range: _exerciseRange,
             metric: exerciseMetric)
         : <ExerciseProgressPoint>[];
-    return AppScrollPage(children: [
-      PageIntro(title: 'Fortschritt',
-        subtitle: 'Regelmäßigkeit ist wichtiger als eine einzelne starke Einheit. '
-          'Die Leistung folgt mit der Zeit.'),
-      ...buildOverviewSections(context, widget.store, widget.onTrack),
-      const SizedBox(height: 27),
+    final overview = buildOverviewSections(context, widget.store, widget.onTrack);
+    final sections = <String, List<Widget>>{
+      ...overview,
+      'exercises': [
       const SectionHeading(title: 'Übungen'),
       WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (sports.isEmpty)
           Text('Lege zunächst eine Sportart in den Einstellungen an.',
             style: TextStyle(color: muted))
         else ...[
-          DropdownButtonFormField<String>(
-            key: ValueKey('progress-sport-$sport'),
-            value: sport,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Sportart'),
-            items: sports.map((s) => DropdownMenuItem<String>(
-              value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(),
-            onChanged: (value) => setState(() {
-              _selectedSport = value;
-              _selectedExercise = null;
-            }),
+          Padding(
+            padding: const EdgeInsets.only(top: 16.0),
+            child: DropdownButtonFormField<String>(
+              key: ValueKey('progress-sport-$sport'),
+              value: sport,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Sportart'),
+              items: sports.map((s) => DropdownMenuItem<String>(
+                value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(),
+              onChanged: (value) => setState(() {
+                _selectedSport = value;
+                _selectedExercise = null;
+              }),
+            ),
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
@@ -1307,92 +1661,13 @@ class _ProgressPageState extends State<ProgressPage> {
           ],
         ],
       ])),
-      const SizedBox(height: 27),
-      SectionHeading(title: 'Gewichtsverlauf', action: 'Hinzufügen',
-        onAction: () => showWeightForm(context, widget.store)),
-      WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (latest != null) ...[
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text('${formatDecimal(latest.kg)} kg', style: TextStyle(
-              fontSize: 29, fontWeight: FontWeight.w900, letterSpacing: -.7)),
-            SizedBox(width: 12),
-            if (difference != null && weights.length >= 2)
-              Padding(padding: EdgeInsets.only(bottom: 5),
-                child: Text('${difference > 0 ? '+' : ''}${formatDecimal(difference)} kg gesamt',
-                  style: TextStyle(color: muted, fontWeight: FontWeight.w600, fontSize: 12))),
-          ]),
-          SizedBox(height: 5),
-          Text('Zuletzt gemessen am ${fullDate(latest.date)}'
-              '${latest.timeOfDay == null ? '' : ' · ${latest.timeOfDay!.label}'}',
-            style: TextStyle(color: muted, fontSize: 12)),
-        ] else
-          Text('Noch kein Gewicht erfasst',
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
-        SizedBox(height: 22),
-        Row(children: [for (final range in WeightRange.values)
-          Expanded(child: Padding(padding: EdgeInsets.only(right: 6),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => setState(() => _range = range),
-              child: Container(
-                padding: EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: _range == range ? softBlue : surface,
-                  borderRadius: BorderRadius.circular(12)),
-                child: Text(range.label, textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
-                    color: _range == range ? accent : muted)),
-              ),
-            ))),
-        ]),
-        SizedBox(height: 12),
-        WeightChart(entries: weights, range: _range),
-      ])),
-      if (recentWeights.isNotEmpty) ...[
-        SizedBox(height: 13),
-        WhiteCard(padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: Column(children: [
-            for (var i = 0; i < recentWeights.length; i++) ...[
-              Row(children: [
-                Icon(Icons.monitor_weight_outlined, color: muted, size: 21),
-                SizedBox(width: 12),
-                Expanded(child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(fullDate(recentWeights[i].date),
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    if (recentWeights[i].timeOfDay != null ||
-                        recentWeights[i].note.isNotEmpty) ...[
-                      SizedBox(height: 3),
-                      Text([
-                        if (recentWeights[i].timeOfDay != null)
-                          recentWeights[i].timeOfDay!.label,
-                        if (recentWeights[i].note.isNotEmpty)
-                          recentWeights[i].note,
-                      ].join(' · '),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: muted, fontSize: 12)),
-                    ],
-                  ],
-                )),
-                Text('${formatDecimal(recentWeights[i].kg)} kg',
-                  style: TextStyle(fontWeight: FontWeight.w800)),
-                PopupMenuButton<String>(tooltip: 'Gewicht-Optionen',
-                  onSelected: (choice) {
-                    if (choice == 'edit') showWeightForm(context, widget.store, existing: recentWeights[i]);
-                    if (choice == 'delete') confirmDelete(context,
-                      () => widget.store.deleteWeight(recentWeights[i].id));
-                  }, itemBuilder: (_) => [
-                    PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
-                    PopupMenuItem(value: 'delete', child: Text('Löschen')),
-                  ], icon: Icon(Icons.more_horiz_rounded, color: muted)),
-              ]),
-              if (i != recentWeights.length - 1) Divider(height: 1),
-            ],
-          ])),
       ],
-      SizedBox(height: 28),
+      'weight': [
+        SectionHeading(title: 'Gewichtsverlauf', action: 'Hinzufügen',
+          onAction: () => showWeightForm(context, widget.store)),
+        _buildWeightCard(weights),
+      ],
+      'records': [
       SectionHeading(title: 'Persönliche Rekorde', action: 'Neuer Rekord',
         onAction: () => showRecordForm(context, widget.store)),
       if (records.isEmpty)
@@ -1406,8 +1681,407 @@ class _ProgressPageState extends State<ProgressPage> {
             RecordRow(record: records[i], store: widget.store),
             if (i != records.length - 1) Divider(height: 1),
           ]])),
+      ],
+    };
+    return AppScrollPage(children: [
+      PageIntro(title: 'Fortschritt',
+        subtitle: 'Regelmäßigkeit ist wichtiger als eine einzelne starke Einheit. '
+          'Die Leistung folgt mit der Zeit.'),
+      for (final sectionId in widget.store.progressSectionOrder) ...[
+        ...sections[sectionId]!,
+        const SizedBox(height: 27),
+      ],
     ]);
   }
+}
+
+
+/// Eigentümer der Textfeld-Controller ist das Bottom Sheet selbst. Die
+/// Controller bleiben damit auch während der Schließanimation gültig.
+class _WeightReferenceLinesSheet extends StatefulWidget {
+  final double? startKg;
+  final double? goalKg;
+
+  const _WeightReferenceLinesSheet({this.startKg, this.goalKg});
+
+  @override
+  State<_WeightReferenceLinesSheet> createState() =>
+      _WeightReferenceLinesSheetState();
+}
+
+class _WeightReferenceLinesSheetState extends State<_WeightReferenceLinesSheet> {
+  late final TextEditingController _startController;
+  late final TextEditingController _goalController;
+
+  @override
+  void initState() {
+    super.initState();
+    _startController = TextEditingController(
+      text: widget.startKg == null ? '' : formatDecimal(widget.startKg!),
+    );
+    _goalController = TextEditingController(
+      text: widget.goalKg == null ? '' : formatDecimal(widget.goalKg!),
+    );
+  }
+
+  @override
+  void dispose() {
+    _startController.dispose();
+    _goalController.dispose();
+    super.dispose();
+  }
+
+  double? _parseKg(String input) {
+    final value = double.tryParse(input.trim().replaceAll(',', '.'));
+    return value != null && value.isFinite && value > 0 && value <= 1000
+        ? value : null;
+  }
+
+  void _closeWith(List<double?> values) {
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).pop(values);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final startText = _startController.text.trim();
+    final goalText = _goalController.text.trim();
+    final startInvalid = startText.isNotEmpty && _parseKg(startText) == null;
+    final goalInvalid = goalText.isNotEmpty && _parseKg(goalText) == null;
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20, 12, 20, MediaQuery.viewInsetsOf(context).bottom + 24,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Gewichtslinien', style: TextStyle(
+            fontSize: 22, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Text('Felder leer lassen, um eine Linie auszublenden.',
+            style: TextStyle(color: muted, fontSize: 13)),
+          const SizedBox(height: 22),
+          TextField(
+            controller: _startController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: 'Startgewicht', suffixText: 'kg',
+              prefixIcon: const Icon(Icons.flag_outlined),
+              errorText: startInvalid ? 'Bitte gültiges Gewicht eingeben' : null,
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _goalController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: 'Zielgewicht', suffixText: 'kg',
+              prefixIcon: const Icon(Icons.track_changes_outlined),
+              errorText: goalInvalid ? 'Bitte gültiges Gewicht eingeben' : null,
+            ),
+          ),
+          const SizedBox(height: 24),
+          Row(children: [
+            TextButton(
+              onPressed: () => _closeWith(<double?>[null, null]),
+              child: const Text('Beide entfernen'),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: FilledButton(
+              onPressed: startInvalid || goalInvalid ? null : () =>
+                  _closeWith(<double?>[
+                    _parseKg(_startController.text),
+                    _parseKg(_goalController.text),
+                  ]),
+              child: const Text('Speichern'),
+            )),
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+
+/// Gewichtshistorie mit Monatskalender und Auswahl einzelner Messtage.
+/// Das Bottom Sheet bleibt hochziehbar; nur die eigentliche Liste scrollt.
+class _WeightHistorySheet extends StatefulWidget {
+  final FitnessStore store;
+  final Widget Function(BuildContext, WeightEntry) rowBuilder;
+
+  const _WeightHistorySheet({required this.store, required this.rowBuilder});
+
+  @override
+  State<_WeightHistorySheet> createState() => _WeightHistorySheetState();
+}
+
+class _WeightHistorySheetState extends State<_WeightHistorySheet> {
+  late DateTime _selectedDay;
+  late DateTime _visibleMonth;
+  bool _showAll = false;
+  double _headerDragDistance = 0;
+  int _headerDirection = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDay = dayOnly(DateTime.now());
+    _visibleMonth = DateTime(_selectedDay.year, _selectedDay.month);
+  }
+
+  void _changeMonth(int offset) {
+    final next = DateTime(_visibleMonth.year, _visibleMonth.month + offset);
+    setState(() {
+      _headerDirection = offset.isNegative ? -1 : 1;
+      _visibleMonth = next;
+      _selectedDay = DateTime(next.year, next.month);
+      _showAll = false;
+    });
+  }
+
+  void _endMonthSwipe(DragEndDetails details) {
+    if (_headerDragDistance.abs() >= 35) {
+      _changeMonth(_headerDragDistance < 0 ? 1 : -1);
+    }
+    _headerDragDistance = 0;
+  }
+
+  void _showToday() {
+    final today = dayOnly(DateTime.now());
+    setState(() {
+      _headerDirection = 1;
+      _visibleMonth = DateTime(today.year, today.month);
+      _selectedDay = today;
+      _showAll = false;
+    });
+  }
+
+  Widget _monthHeader() {
+    final month = _visibleMonth;
+    final currentMonthKey = ValueKey('weight-${month.year}-${month.month}');
+    return GestureDetector(
+      key: const Key('weight-month-header-swipe'),
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (_) => _headerDragDistance = 0,
+      onHorizontalDragUpdate: (details) =>
+          _headerDragDistance += details.delta.dx,
+      onHorizontalDragEnd: _endMonthSwipe,
+      onHorizontalDragCancel: () => _headerDragDistance = 0,
+      child: SizedBox(height: 48, child: Row(children: [
+        IconButton(
+          tooltip: 'Vorheriger Monat',
+          icon: const Icon(Icons.chevron_left_rounded),
+          onPressed: () => _changeMonth(-1),
+        ),
+        Expanded(child: ClipRect(child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 240),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) {
+            final incoming = child.key == currentMonthKey;
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: Offset((incoming ? .16 : -.16) * _headerDirection, 0),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            );
+          },
+          child: SizedBox(
+            key: currentMonthKey,
+            width: double.infinity,
+            child: Text('${monthNames[month.month - 1]} ${month.year}',
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16,
+                fontWeight: FontWeight.w800)),
+          ),
+        ))),
+        IconButton(
+          tooltip: 'Nächster Monat',
+          icon: const Icon(Icons.chevron_right_rounded),
+          onPressed: () => _changeMonth(1),
+        ),
+        TextButton(
+          onPressed: _showToday,
+          child: const Text('Heute', style: TextStyle(fontSize: 12)),
+        ),
+      ])),
+    );
+  }
+
+  Widget _monthCalendar(Set<DateTime> daysWithWeights) {
+    final month = _visibleMonth;
+    final first = DateTime(month.year, month.month);
+    final leading = first.weekday - DateTime.monday;
+    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
+    final cells = ((leading + daysInMonth + 6) ~/ 7) * 7;
+    final today = dayOnly(DateTime.now());
+    final count = daysWithWeights.where((day) =>
+      day.year == month.year && day.month == month.month).length;
+
+    return WhiteCard(padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
+      child: Column(children: [
+        Row(children: [for (final weekday in weekdays)
+          Expanded(child: Center(child: Text(weekday,
+            style: TextStyle(color: muted, fontSize: 11,
+              fontWeight: FontWeight.w700))))]),
+        const SizedBox(height: 10),
+        GridView.builder(
+          physics: const NeverScrollableScrollPhysics(),
+          shrinkWrap: true,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 7, childAspectRatio: .95),
+          itemCount: cells,
+          itemBuilder: (context, index) {
+            final number = index - leading + 1;
+            if (number < 1 || number > daysInMonth) {
+              return const SizedBox.shrink();
+            }
+            final day = DateTime(month.year, month.month, number);
+            final selected = sameDay(day, _selectedDay);
+            final isToday = sameDay(day, today);
+            final recorded = daysWithWeights.contains(day);
+            return InkWell(
+              onTap: () => setState(() {
+                _selectedDay = day;
+                _showAll = false;
+              }),
+              borderRadius: BorderRadius.circular(12),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 34, height: 34, alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: selected ? accent
+                        : isToday ? softBlue
+                        : recorded ? softBlue : Colors.transparent,
+                      borderRadius: BorderRadius.circular(11)),
+                    child: Text('$number', style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected || isToday || recorded
+                        ? FontWeight.w800 : FontWeight.w500,
+                      color: selected ? Colors.white : ink,
+                    )),
+                  ),
+                  const SizedBox(height: 3),
+                  Container(width: 4, height: 4, decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: recorded ? accent : Colors.transparent,
+                  )),
+                ],
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 6),
+        const Divider(height: 1),
+        const SizedBox(height: 12),
+        Row(children: [
+          Container(width: 8, height: 8, decoration: const BoxDecoration(
+            color: accent, shape: BoxShape.circle)),
+          const SizedBox(width: 8),
+          Text('$count ${count == 1 ? 'Messtag' : 'Messtage'} in diesem Monat',
+            style: TextStyle(color: muted, fontSize: 12,
+              fontWeight: FontWeight.w600)),
+        ]),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => DraggableScrollableSheet(
+    initialChildSize: .85,
+    minChildSize: .38,
+    maxChildSize: .97,
+    expand: false,
+    builder: (sheetContext, scrollController) => AnimatedBuilder(
+      animation: widget.store,
+      builder: (sheetContext, _) {
+        final all = widget.store.sortedWeights.reversed.toList();
+        final daysWithWeights = all.map((entry) => dayOnly(entry.date)).toSet();
+        final visible = _showAll ? all : all.where((entry) =>
+          sameDay(entry.date, _selectedDay)).toList();
+        return ListView.builder(
+          controller: scrollController,
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          itemCount: visible.isEmpty ? 2 : visible.length + 1,
+          itemBuilder: (itemContext, index) {
+            if (index == 0) {
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    const Expanded(child: Text('Alle Gewichtsdaten',
+                      style: TextStyle(fontSize: 23,
+                        fontWeight: FontWeight.w800, letterSpacing: -.5))),
+                    IconButton(
+                      tooltip: 'Gewicht hinzufügen',
+                      onPressed: () => showWeightForm(sheetContext, widget.store,
+                        initialDate: _selectedDay),
+                      icon: const Icon(Icons.add_circle_outline_rounded,
+                        color: accent),
+                    ),
+                  ]),
+                  Text('${all.length} ${all.length == 1 ? 'Messung' : 'Messungen'}',
+                    style: TextStyle(color: muted, fontSize: 12)),
+                  const SizedBox(height: 12),
+                  _monthHeader(),
+                  const SizedBox(height: 12),
+                  _monthCalendar(daysWithWeights),
+                  const SizedBox(height: 19),
+                  Row(children: [
+                    Expanded(child: Text(
+                      _showAll ? 'Alle Messungen' : fullDate(_selectedDay),
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 18,
+                        fontWeight: FontWeight.w800))),
+                    if (!_showAll)
+                      TextButton(
+                        onPressed: () => showWeightForm(sheetContext,
+                          widget.store, initialDate: _selectedDay),
+                        child: const Text('Eintragen'),
+                      ),
+                  ]),
+                  Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                    onPressed: () => setState(() => _showAll = !_showAll),
+                    icon: Icon(_showAll ? Icons.calendar_month_outlined
+                      : Icons.list_rounded, size: 18),
+                    label: Text(_showAll ? 'Tagesansicht' : 'Alle Messungen'),
+                  )),
+                  const SizedBox(height: 5),
+                ],
+              );
+            }
+            if (visible.isEmpty) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 30),
+                child: Center(child: Text(_showAll
+                    ? 'Noch keine Gewichtsdaten vorhanden.'
+                    : 'Keine Gewichtsdaten an diesem Tag.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: muted))),
+              );
+            }
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: WhiteCard(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                child: widget.rowBuilder(sheetContext, visible[index - 1]),
+              ),
+            );
+          },
+        );
+      },
+    ),
+  );
 }
 
 class RecordRow extends StatelessWidget {

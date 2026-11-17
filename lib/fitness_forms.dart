@@ -300,11 +300,11 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
 }
 
 Future<void> showWeightForm(BuildContext context, FitnessStore store,
-    {WeightEntry? existing}) async {
+    {WeightEntry? existing, DateTime? initialDate}) async {
   final value = TextEditingController(
     text: existing == null ? '' : formatDecimal(existing.kg));
   final note = TextEditingController(text: existing?.note ?? '');
-  var date = existing?.date ?? DateTime.now();
+  var date = existing?.date ?? initialDate ?? DateTime.now();
   WeightTimeOfDay? timeOfDay = existing?.timeOfDay;
   await showModalBottomSheet<void>(
     context: context, isScrollControlled: true, useSafeArea: true,

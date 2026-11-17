@@ -231,12 +231,18 @@ class SectionHeading extends StatelessWidget {
   const SectionHeading({super.key, required this.title, this.action, this.onAction});
   @override
   Widget build(BuildContext context) => Padding(
+    // Gleicher Abstand zum Inhalt und dieselbe Überschriftenhöhe – auch ohne
+    // Aktionsbutton (dessen Material-Mindesthöhe sonst die Zeile vergrößert).
     padding: const EdgeInsets.only(bottom: 12),
-    child: Row(children: [
-      Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -.4))),
-      if (action != null) TextButton(onPressed: onAction,
-        child: Text(action!, style: const TextStyle(fontWeight: FontWeight.w700))),
-    ]),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 40),
+      child: Row(children: [
+        Expanded(child: Text(title, style: const TextStyle(
+          fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -.4))),
+        if (action != null) TextButton(onPressed: onAction,
+          child: Text(action!, style: const TextStyle(fontWeight: FontWeight.w700))),
+      ]),
+    ),
   );
 }
 
