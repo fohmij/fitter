@@ -2,6 +2,13 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Zeigt Kilometer ohne künstliches Runden auf eine Nachkommastelle an.
+String formatDistanceKm(double km) {
+  final value = km.toString();
+  return (value.endsWith('.0') ? value.substring(0, value.length - 2) : value)
+      .replaceAll('.', ',');
+}
+
 String newId() => DateTime.now().microsecondsSinceEpoch.toString();
 DateTime dayOnly(DateTime date) => DateTime(date.year, date.month, date.day);
 bool sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
@@ -17,7 +24,7 @@ const defaultProgressSectionOrder = <String>[
 
 enum AppAppearance { system, light, dark }
 
-enum ActivityKind { duration, sets }
+enum ActivityKind { duration, sets, kilometers }
 enum SetUnit { repetitions, seconds }
 
 class SportEntry {
@@ -29,6 +36,8 @@ class SportEntry {
   final int minutes;
   /// Sekundengenaue Dauer. Bei alten Einträgen ohne Feld gelten die Minuten.
   final int? durationSeconds;
+  /// Wegstrecke in Kilometern (nur für Kilometer-Aktivitäten).
+  final double? distanceKm;
   final String note;
   final String? workoutName;
   final ActivityKind kind;
@@ -39,18 +48,21 @@ class SportEntry {
   final int? restSeconds;
 
   const SportEntry({required this.id, required this.sport, required this.date,
-    required this.minutes, this.durationSeconds, this.note = '', this.workoutName,
+    required this.minutes, this.durationSeconds, this.distanceKm, this.note = '', this.workoutName,
     this.kind = ActivityKind.duration, this.exercise, this.sets,
     this.repetitions, this.secondsPerSet, this.restSeconds});
 
   SetUnit get setUnit => secondsPerSet != null ? SetUnit.seconds : SetUnit.repetitions;
-  int get estimatedSeconds => kind == ActivityKind.duration ? (durationSeconds ?? minutes * 60) :
-      (secondsPerSet == null ? 0 : (sets ?? 0) * secondsPerSet! +
-        ((sets ?? 1) - 1) * (restSeconds ?? 0));
+  int get estimatedSeconds => kind == ActivityKind.duration
+      ? (durationSeconds ?? minutes * 60)
+      : kind == ActivityKind.kilometers
+          ? 0 // Ohne Zeitangabe keine Trainingszeit schätzen.
+          : (secondsPerSet == null ? 0 : (sets ?? 0) * secondsPerSet! +
+              ((sets ?? 1) - 1) * (restSeconds ?? 0));
 
   Map<String, dynamic> toJson() => {
     'id': id, 'sport': sport, 'date': date.toIso8601String(),
-    'minutes': minutes, 'durationSeconds': durationSeconds,
+    'minutes': minutes, 'durationSeconds': durationSeconds, 'distanceKm': distanceKm,
     'note': note, 'workoutName': workoutName,
     'kind': kind.name, 'exercise': exercise, 'sets': sets,
     'repetitions': repetitions, 'secondsPerSet': secondsPerSet,
@@ -63,8 +75,13 @@ class SportEntry {
     date: DateTime.parse(j['date'] as String),
     minutes: (j['minutes'] as num?)?.toInt() ?? 0,
     durationSeconds: (j['durationSeconds'] as num?)?.toInt(),
+    distanceKm: (j['distanceKm'] as num?)?.toDouble(),
     note: (j['note'] ?? '') as String, workoutName: j['workoutName'] as String?,
-    kind: j['kind'] == 'sets' ? ActivityKind.sets : ActivityKind.duration,
+    kind: switch (j['kind']) {
+      'sets' => ActivityKind.sets,
+      'kilometers' => ActivityKind.kilometers,
+      _ => ActivityKind.duration,
+    },
     exercise: j['exercise'] as String?,
     sets: (j['sets'] as num?)?.toInt(),
     repetitions: (j['repetitions'] as num?)?.toInt(),
@@ -142,17 +159,20 @@ class WorkoutExercise {
   final int reps;
   final int? secondsPerSet;
   final int? restSeconds;
+  final double? distanceKm;
   const WorkoutExercise({required this.name, required this.sets, required this.reps,
-    this.secondsPerSet, this.restSeconds});
+    this.secondsPerSet, this.restSeconds, this.distanceKm});
   Map<String, dynamic> toJson() => {
     'name': name, 'sets': sets, 'reps': reps,
     'secondsPerSet': secondsPerSet, 'restSeconds': restSeconds,
+    'distanceKm': distanceKm,
   };
   factory WorkoutExercise.fromJson(Map<String, dynamic> j) => WorkoutExercise(
     name: j['name'] as String, sets: (j['sets'] as num).toInt(),
     reps: (j['reps'] as num).toInt(),
     secondsPerSet: (j['secondsPerSet'] as num?)?.toInt(),
     restSeconds: (j['restSeconds'] as num?)?.toInt(),
+    distanceKm: (j['distanceKm'] as num?)?.toDouble(),
   );
 }
 
@@ -172,7 +192,11 @@ class WorkoutTemplate {
   factory WorkoutTemplate.fromJson(Map<String, dynamic> j) => WorkoutTemplate(
     id: j['id'] as String, name: j['name'] as String,
     sport: j['sport'] == 'Krafttraining' ? 'Fitness' : (j['sport'] ?? 'Fitness') as String,
-    kind: j['kind'] == 'duration' ? ActivityKind.duration : ActivityKind.sets,
+    kind: switch (j['kind']) {
+      'duration' => ActivityKind.duration,
+      'kilometers' => ActivityKind.kilometers,
+      _ => ActivityKind.sets,
+    },
     exercises: (j['exercises'] as List<dynamic>)
         .map((e) => WorkoutExercise.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
   );

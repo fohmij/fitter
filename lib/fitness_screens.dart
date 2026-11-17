@@ -401,6 +401,8 @@ class MetricCard extends StatelessWidget {
 
 String activitySummary(SportEntry entry) {
   if (entry.kind == ActivityKind.duration) return formatSeconds(entry.estimatedSeconds);
+  if (entry.kind == ActivityKind.kilometers)
+    return '${formatDistanceKm(entry.distanceKm ?? 0)} km';
   final amount = entry.secondsPerSet == null
       ? '${entry.repetitions ?? 0} Wdh.'
       : formatSeconds(entry.secondsPerSet!);
@@ -1194,7 +1196,9 @@ class WorkoutsPage extends StatelessWidget {
               SizedBox(width: 9),
               Expanded(child: Text(exercise.name,
                 style: TextStyle(color: ink, fontWeight: FontWeight.w600, fontSize: 13))),
-              Text(exerciseDescription(exercise),
+              Text(workout.kind == ActivityKind.kilometers
+                  ? '${formatDistanceKm(exercise.distanceKm ?? 0)} km'
+                  : exerciseDescription(exercise),
                 style: TextStyle(color: muted, fontSize: 12)),
             ])),
           if (workout.exercises.length > 5)
@@ -1247,7 +1251,7 @@ class _ProgressPageState extends State<ProgressPage> {
         ? null : latest.kg - first.kg;
     // Auch bei größerer Systemschrift bleibt Platz für Diagramm und Historie.
     final height = MediaQuery.textScalerOf(context)
-        .scale(380.0).clamp(380.0, 760.0).toDouble();
+        .scale(420.0).clamp(420.0, 760.0).toDouble();
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onHorizontalDragStart: (_) => _weightSwipeDistance = 0,
@@ -1599,20 +1603,17 @@ class _ProgressPageState extends State<ProgressPage> {
           Text('Lege zunächst eine Sportart in den Einstellungen an.',
             style: TextStyle(color: muted))
         else ...[
-          Padding(
-            padding: const EdgeInsets.only(top: 16.0),
-            child: DropdownButtonFormField<String>(
-              key: ValueKey('progress-sport-$sport'),
-              value: sport,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Sportart'),
-              items: sports.map((s) => DropdownMenuItem<String>(
-                value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(),
-              onChanged: (value) => setState(() {
-                _selectedSport = value;
-                _selectedExercise = null;
-              }),
-            ),
+          DropdownButtonFormField<String>(
+            key: ValueKey('progress-sport-$sport'),
+            value: sport,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Sportart'),
+            items: sports.map((s) => DropdownMenuItem<String>(
+              value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(),
+            onChanged: (value) => setState(() {
+              _selectedSport = value;
+              _selectedExercise = null;
+            }),
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(

@@ -54,7 +54,7 @@ void formError(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
 
-/// Zwei Arten: feste Dauer (obligatorisch) oder Sätze mit Wiederholungen / Zeit.
+/// Drei Arten: Dauer, Sätze mit Wiederholungen / Zeit oder Wegstrecke in km.
 /// Bei Sätzen kann eine Pause zwischen den Sätzen angegeben werden.
 Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
     {DateTime? initialDate, SportEntry? existing, WorkoutTemplate? fromWorkout}) async {
@@ -64,6 +64,10 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
       ? formatHms(existing!.estimatedSeconds)
       : fromWorkout?.kind == ActivityKind.duration && firstExercise?.secondsPerSet != null
           ? formatHms(firstExercise!.secondsPerSet!) : '');
+  final kilometers = TextEditingController(text: existing?.distanceKm != null
+      ? formatDistanceKm(existing!.distanceKm!)
+      : firstExercise?.distanceKm != null
+          ? formatDistanceKm(firstExercise!.distanceKm!) : '');
   final exercise = TextEditingController(text: existing?.exercise ?? firstExercise?.name ?? '');
   final sets = TextEditingController(text: '${existing?.sets ?? firstExercise?.sets ?? 3}');
   final reps = TextEditingController(text: '${existing?.repetitions ?? firstExercise?.reps ?? 5}');
@@ -81,7 +85,7 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
     choices.add(historicSport);
   }
   if (choices.isEmpty) {
-    for (final controller in [durationField, exercise, sets, reps, interval, rest, note]) {
+    for (final controller in [durationField, kilometers, exercise, sets, reps, interval, rest, note]) {
       controller.dispose();
     }
     formError(context, 'Bitte füge zuerst in den Einstellungen eine Sportart hinzu.');
@@ -102,7 +106,7 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
     backgroundColor: cardColor, showDragHandle: false,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
     builder: (sheetContext) => RouteControllers(
-      controllers: [durationField, exercise, sets, reps, interval, rest, note],
+      controllers: [durationField, kilometers, exercise, sets, reps, interval, rest, note],
       child: StatefulBuilder(builder: (sheetContext, setSheetState) =>
       modalFrame(sheetContext, title: existing == null ? 'Aktivität eintragen' : 'Eintrag bearbeiten', children: [
         if (store.workouts.isNotEmpty) ...[
@@ -128,6 +132,8 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
                 exercise.text = entry.name;
                 sets.text = entry.sets.toString();
                 reps.text = entry.reps.toString();
+                kilometers.text = entry.distanceKm == null
+                    ? '' : formatDistanceKm(entry.distanceKm!);
                 setUnit = entry.secondsPerSet == null ? SetUnit.repetitions : SetUnit.seconds;
                 if (entry.secondsPerSet != null) {
                   interval.text = formatHms(entry.secondsPerSet!);
@@ -170,11 +176,20 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
             onSelected: (_) => setSheetState(() => kind = ActivityKind.duration)),
           ChoiceChip(label: const Text('Sätze / Intervalle'), selected: kind == ActivityKind.sets,
             onSelected: (_) => setSheetState(() => kind = ActivityKind.sets)),
+          ChoiceChip(label: const Text('Strecke'), selected: kind == ActivityKind.kilometers,
+            onSelected: (_) => setSheetState(() => kind = ActivityKind.kilometers)),
         ]),
         SizedBox(height: 18),
         if (kind == ActivityKind.duration) ...[
           formLabel('Dauer * (hh:mm:ss)'),
           hmsField(durationField, hint: '00:45:00'),
+        ] else if (kind == ActivityKind.kilometers) ...[
+          formLabel('Strecke in Kilometern *'),
+          TextField(
+            controller: kilometers,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(hintText: 'z. B. 5,25', suffixText: 'km'),
+          ),
         ] else ...[
           formLabel('Aktivität / Übung'),
           TextField(controller: exercise,
@@ -230,6 +245,7 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
         ElevatedButton(onPressed: () {
           var duration = 0;
           int? durationSeconds;
+          double? distanceKm;
           int? setCount;
           int? repetitions;
           int? secondsPerSet;
@@ -241,6 +257,14 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
               return;
             }
             duration = (durationSeconds / 60).ceil();
+          } else if (kind == ActivityKind.kilometers) {
+            distanceKm = double.tryParse(
+                kilometers.text.trim().replaceAll(',', '.'));
+            if (distanceKm == null || !distanceKm.isFinite ||
+                distanceKm <= 0 || distanceKm > 100000) {
+              formError(sheetContext, 'Bitte eine gültige Strecke in km eingeben.');
+              return;
+            }
           } else {
             setCount = int.tryParse(sets.text.trim());
             if (exercise.text.trim().isEmpty || setCount == null || setCount < 1 || setCount > 1000) {
@@ -272,15 +296,19 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
           }
           store.saveActivity(SportEntry(
             id: existing?.id ?? newId(), sport: sport, date: date,
-            minutes: duration, durationSeconds: durationSeconds, note: note.text.trim(),
+            minutes: duration, durationSeconds: durationSeconds,
+            distanceKm: distanceKm, note: note.text.trim(),
             workoutName: selectedTemplate?.name ?? existing?.workoutName,
             kind: kind, exercise: kind == ActivityKind.sets ? exercise.text.trim() : null,
             sets: setCount, repetitions: repetitions,
             secondsPerSet: secondsPerSet, restSeconds: restSeconds,
           ));
           if (saveAsTemplate && existing == null) {
-            final templateName = kind == ActivityKind.sets
-                ? exercise.text.trim() : '$sport · ${formatHms(durationSeconds!)}';
+            final templateName = switch (kind) {
+              ActivityKind.sets => exercise.text.trim(),
+              ActivityKind.kilometers => '$sport · ${formatDistanceKm(distanceKm!)} km',
+              ActivityKind.duration => '$sport · ${formatHms(durationSeconds!)}',
+            };
             store.saveWorkout(WorkoutTemplate(
               id: newId(), name: templateName, sport: sport,
               exercises: [WorkoutExercise(
@@ -288,7 +316,7 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
                 sets: kind == ActivityKind.sets ? setCount! : 1,
                 reps: kind == ActivityKind.sets ? (repetitions ?? 0) : 0,
                 secondsPerSet: kind == ActivityKind.sets ? secondsPerSet : durationSeconds,
-                restSeconds: restSeconds,
+                restSeconds: restSeconds, distanceKm: distanceKm,
               )],
               kind: kind,
             ));
