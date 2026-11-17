@@ -19,7 +19,7 @@ const defaultSports = <String>['Fitness', 'Radfahren', 'Schwimmen', 'Laufen'];
 
 /// Stabile IDs, damit sich die Reihenfolge bei späteren Updates übernehmen lässt.
 const defaultProgressSectionOrder = <String>[
-  'rhythm', 'week', 'recent', 'exercises', 'weight', 'records',
+  'rhythm', 'week', 'recent', 'exercises', 'challenges', 'weight', 'records',
 ];
 
 enum AppAppearance { system, light, dark }
@@ -153,6 +153,42 @@ class PersonalRecord {
   );
 }
 
+/// Eine zeitlich begrenzte Challenge. Der Startzeitpunkt ist UTC, damit
+/// Sommerzeitwechsel und ein Neustart die vergangene Dauer nicht verändern.
+class ChallengeEntry {
+  final String id;
+  final String title;
+  final DateTime startedAt;
+  final int durationMinutes;
+
+  const ChallengeEntry({required this.id, required this.title,
+    required this.startedAt, required this.durationMinutes});
+
+  Duration elapsedAt(DateTime now) {
+    final elapsed = now.toUtc().difference(startedAt.toUtc());
+    if (elapsed.isNegative) return Duration.zero;
+    final target = Duration(minutes: durationMinutes);
+    return elapsed > target ? target : elapsed;
+  }
+
+  bool isCompleteAt(DateTime now) =>
+      !now.toUtc().isBefore(startedAt.toUtc().add(Duration(minutes: durationMinutes)));
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'startedAt': startedAt.toUtc().toIso8601String(),
+    'durationMinutes': durationMinutes,
+  };
+
+  factory ChallengeEntry.fromJson(Map<String, dynamic> json) => ChallengeEntry(
+    id: json['id'] as String,
+    title: json['title'] as String,
+    startedAt: DateTime.parse(json['startedAt'] as String).toUtc(),
+    durationMinutes: (json['durationMinutes'] as num).toInt(),
+  );
+}
+
 class WorkoutExercise {
   final String name;
   final int sets;
@@ -210,6 +246,7 @@ class FitnessStore extends ChangeNotifier {
   List<WeightEntry> weights = [];
   List<PersonalRecord> records = [];
   List<WorkoutTemplate> workouts = [];
+  List<ChallengeEntry> challenges = [];
   List<String> customSports = [];
   // Nur bei einer frischen Installation sind alle vier Standards aktiv.
   // Deaktivierte Standards werden dauerhaft gespeichert und sind wieder hinzufügbar.
@@ -241,6 +278,13 @@ class FitnessStore extends ChangeNotifier {
             .whereType<String>()
             .where(defaultProgressSectionOrder.contains)
             .toSet().toList();
+        // Den neuen Challenge-Bereich bei bestehenden Anordnungen direkt
+        // hinter Übungen einsetzen, die übrige Reihenfolge beibehalten.
+        if (savedSections.isNotEmpty && !savedSections.contains('challenges')) {
+          final exerciseIndex = savedSections.indexOf('exercises');
+          savedSections.insert(exerciseIndex < 0
+              ? savedSections.length : exerciseIndex + 1, 'challenges');
+        }
         progressSectionOrder = [
           ...savedSections,
           ...defaultProgressSectionOrder.where((id) => !savedSections.contains(id)),
@@ -271,6 +315,10 @@ class FitnessStore extends ChangeNotifier {
             .map((e) => PersonalRecord.fromJson(Map<String, dynamic>.from(e as Map))).toList();
         workouts = (j['workouts'] as List<dynamic>? ?? [])
             .map((e) => WorkoutTemplate.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+        challenges = (j['challenges'] as List<dynamic>? ?? [])
+            .map((e) => ChallengeEntry.fromJson(Map<String, dynamic>.from(e as Map)))
+            .where((challenge) => challenge.durationMinutes > 0 && challenge.title.trim().isNotEmpty)
+            .toList();
         // Einmalige Übernahme alter Sportarten. Nach einem expliziten Entfernen
         // dürfen sie bei späteren Starts NICHT wieder automatisch erscheinen.
         if (!j.containsKey('customSports')) {
@@ -303,6 +351,7 @@ class FitnessStore extends ChangeNotifier {
       'weights': weights.map((e) => e.toJson()).toList(),
       'records': records.map((e) => e.toJson()).toList(),
       'workouts': workouts.map((e) => e.toJson()).toList(),
+      'challenges': challenges.map((e) => e.toJson()).toList(),
     });
     _pendingWrite = _pendingWrite.then((_) async {
       await _preferences.setString(_key, payload);
@@ -397,6 +446,17 @@ class FitnessStore extends ChangeNotifier {
   void deleteRecord(String id) {
     records = records.where((e) => e.id != id).toList(); _commit();
   }
+  void saveChallenge(ChallengeEntry entry) {
+    if (entry.title.trim().isEmpty || entry.durationMinutes <= 0) return;
+    challenges = [...challenges.where((e) => e.id != entry.id), entry];
+    _commit();
+  }
+
+  void deleteChallenge(String id) {
+    challenges = challenges.where((e) => e.id != id).toList();
+    _commit();
+  }
+
   void saveWorkout(WorkoutTemplate value) {
     workouts = [...workouts.where((e) => e.id != value.id), value]; _commit();
   }

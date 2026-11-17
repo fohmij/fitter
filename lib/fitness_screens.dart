@@ -7,6 +7,7 @@ import 'fitness_settings.dart';
 import 'weight_chart.dart';
 import 'exercise_chart.dart';
 import 'interval_timer.dart';
+import 'challenge_timer.dart';
 import 'fitness_time.dart';
 
 Future<void> confirmDelete(BuildContext context, VoidCallback onDelete) async {
@@ -1510,6 +1511,7 @@ class _ProgressPageState extends State<ProgressPage> {
       'week': 'Deine Woche',
       'recent': 'Zuletzt gemacht',
       'exercises': 'Übungen',
+      'challenges': 'Challenge-Timer',
       'weight': 'Gewichtsverlauf',
       'records': 'Persönliche Rekorde',
     };
@@ -1518,6 +1520,7 @@ class _ProgressPageState extends State<ProgressPage> {
       'week': Icons.calendar_view_week_outlined,
       'recent': Icons.history_rounded,
       'exercises': Icons.fitness_center_outlined,
+      'challenges': Icons.flag_outlined,
       'weight': Icons.monitor_weight_outlined,
       'records': Icons.emoji_events_outlined,
     };
@@ -1662,6 +1665,11 @@ class _ProgressPageState extends State<ProgressPage> {
           ],
         ],
       ])),
+      ],
+      'challenges': [
+        SectionHeading(title: 'Challenge-Timer', action: 'Hinzufügen',
+          onAction: () => showChallengeForm(context, widget.store)),
+        ChallengeTimerSection(store: widget.store),
       ],
       'weight': [
         SectionHeading(title: 'Gewichtsverlauf', action: 'Hinzufügen',
