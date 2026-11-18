@@ -1,12 +1,103 @@
 import 'package:flutter/material.dart';
 import 'fitness_data.dart';
+import 'exercise_chart.dart';
 import 'fitness_ui.dart';
 
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends StatefulWidget {
   final FitnessStore store;
-  const SettingsPage({super.key, required this.store});
+  final bool focusTimerSettings;
+  const SettingsPage({super.key, required this.store,
+    this.focusTimerSettings = false});
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  late final TextEditingController _timerExercise = TextEditingController(
+      text: widget.store.intervalAutoLogExercise);
+
+  @override
+  void dispose() {
+    _timerExercise.dispose();
+    super.dispose();
+  }
+
+  Widget _timerSettings() {
+    final store = widget.store;
+    final sports = store.availableSports;
+    final selectedSport = sports.contains(store.intervalAutoLogSport)
+        ? store.intervalAutoLogSport : null;
+    final suggestions = selectedSport == null
+        ? <String>[] : exerciseNamesForSport(store, selectedSport);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Intervall-Timer', style: TextStyle(
+        fontWeight: FontWeight.w800, fontSize: 19)),
+      const SizedBox(height: 12),
+      WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Aktivität automatisch eintragen',
+            style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: const Text('Nur nach allen abgeschlossenen Runden. '
+              'Vorzeitig beendete Timer werden nicht eingetragen.'),
+          value: store.intervalAutoLogEnabled,
+          onChanged: sports.isEmpty ? null : (enabled) {
+            store.setIntervalAutoLog(enabled: enabled,
+              sport: selectedSport ?? (sports.isNotEmpty ? sports.first : null));
+          },
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          key: ValueKey('timer-sport-${selectedSport ?? 'none'}'),
+          initialValue: selectedSport,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Sportart'),
+          hint: const Text('Sportart auswählen'),
+          items: sports.map((sport) => DropdownMenuItem<String>(
+            value: sport, child: Text(sport))).toList(),
+          onChanged: sports.isEmpty ? null : (sport) {
+            if (sport != null) store.setIntervalAutoLog(sport: sport);
+          },
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _timerExercise,
+          textCapitalization: TextCapitalization.sentences,
+          maxLength: 60,
+          decoration: const InputDecoration(
+            labelText: 'Übung', hintText: 'z. B. Intervalltraining'),
+          onChanged: (name) => store.setIntervalAutoLog(exercise: name),
+        ),
+        if (suggestions.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text('Vorhandene Übung auswählen:',
+              style: TextStyle(fontSize: 12, color: muted)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final exercise in suggestions)
+              ActionChip(label: Text(exercise), onPressed: () {
+                _timerExercise.text = exercise;
+                store.setIntervalAutoLog(exercise: exercise);
+              }),
+          ]),
+        ],
+        const SizedBox(height: 8),
+        Text('Die Einheit wird mit den tatsächlichen Trainingsintervallen, '
+            'Runden und Pausen gespeichert. Der 5-Sekunden-Startcountdown '
+            'zählt nicht zur Trainingszeit.',
+            style: TextStyle(fontSize: 12, color: muted, height: 1.4)),
+        if (sports.isEmpty) ...[
+          const SizedBox(height: 8),
+          Text('Aktiviere zuerst eine Sportart in den Einstellungen.',
+            style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        ],
+      ])),
+    ]);
+  }
 
   Future<void> _addSport(BuildContext context) async {
+    final store = widget.store;
     final controller = TextEditingController();
     final name = await showDialog<String>(context: context,
       builder: (dialogContext) => RouteControllers(
@@ -35,12 +126,18 @@ class SettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: store,
-    builder: (context, _) => Scaffold(
+    animation: widget.store,
+    builder: (context, _) {
+      final store = widget.store;
+      return Scaffold(
       appBar: AppBar(title: const Text('Einstellungen')),
       body: Center(child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
         child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 40), children: [
+          if (widget.focusTimerSettings) ...[
+            _timerSettings(),
+            const SizedBox(height: 27),
+          ],
           Text('Darstellung', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19)),
           const SizedBox(height: 12),
           WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -67,6 +164,10 @@ class SettingsPage extends StatelessWidget {
             ),
           ])),
           const SizedBox(height: 27),
+          if (!widget.focusTimerSettings) ...[
+            _timerSettings(),
+            const SizedBox(height: 27),
+          ],
           Row(children: [
             Expanded(child: Text('Sportarten',
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
@@ -124,6 +225,7 @@ class SettingsPage extends StatelessWidget {
             style: TextStyle(color: muted, fontSize: 12))),
         ]),
       )),
-    ),
+    );
+    },
   );
 }

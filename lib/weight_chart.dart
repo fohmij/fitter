@@ -82,9 +82,8 @@ class WeightChartPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final left = 43.0;
     final right = 8.0;
-    final hasReferenceLines = startWeightKg != null || goalWeightKg != null;
-    // Platz für die Legende, ohne die bestehende Kartenhöhe zu verändern.
-    final top = hasReferenceLines ? 37.0 : 16.0;
+    // Ohne Start-/Ziel-Legende kann die gesamte Höhe für das Diagramm dienen.
+    final top = 16.0;
     final bottom = 33.0;
     final w = math.max(1.0, size.width - left - right);
     final h = math.max(1.0, size.height - top - bottom);
@@ -152,30 +151,6 @@ class WeightChartPainter extends CustomPainter {
       },
       left: left, right: right, top: top, bottom: bottom,
       textColor: labelColor, gridColor: gridColor);
-
-    // Kleine Farblegende oberhalb des Diagramms: die Beschriftungen
-    // kollidieren dadurch nicht mit Messpunkten oder nahen Referenzlinien.
-    if (hasReferenceLines) {
-      void paintLegend(String title, double kg, Color color, {bool rightAligned = false}) {
-        final label = '$title ${formatDecimal(kg)} kg';
-        final tp = TextPainter(
-          text: TextSpan(text: label, style: TextStyle(
-            color: color, fontSize: 10, fontWeight: FontWeight.w700)),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        final width = tp.width + 16;
-        final x = rightAligned ? size.width - right - width : left;
-        canvas.drawLine(Offset(x, 13), Offset(x + 10, 13),
-          Paint()..color = color..strokeWidth = 2.2..strokeCap = StrokeCap.round);
-        tp.paint(canvas, Offset(x + 14, 7));
-      }
-      if (startWeightKg != null) {
-        paintLegend('Start', startWeightKg!, startLineColor);
-      }
-      if (goalWeightKg != null) {
-        paintLegend('Ziel', goalWeightKg!, goalLineColor, rightAligned: true);
-      }
-    }
 
     void paintReferenceLine(double value, Color color) {
       final y = top + h * (1 - (value - lower) / span);

@@ -3,6 +3,7 @@ package com.example.fitter
 
 import android.app.*
 import android.content.Intent
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -11,6 +12,9 @@ import android.media.AudioTrack
 import android.os.*
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
@@ -39,6 +43,26 @@ class IntervalTimerService : Service() {
         @Volatile private var state: Map<String, Any> = mapOf("running" to false)
         @Volatile private var audioRoute = "Noch nicht getestet"
         fun status(): Map<String, Any> = state + mapOf("audioRoute" to audioRoute)
+
+        private const val COMPLETED_PREFS = "fitter_interval_completed"
+        private const val PENDING_KEY = "pending"
+
+        fun pendingCompletions(context: Context): String =
+            context.getSharedPreferences(COMPLETED_PREFS, Context.MODE_PRIVATE)
+                .getString(PENDING_KEY, "[]") ?: "[]"
+
+        fun acknowledgeCompletions(context: Context, ids: List<String>) {
+            if (ids.isEmpty()) return
+            val remaining = JSONArray()
+            val values = JSONArray(pendingCompletions(context))
+            val accepted = ids.toSet()
+            for (index in 0 until values.length()) {
+                val event = values.optJSONObject(index) ?: continue
+                if (!accepted.contains(event.optString("id"))) remaining.put(event)
+            }
+            context.getSharedPreferences(COMPLETED_PREFS, Context.MODE_PRIVATE)
+                .edit().putString(PENDING_KEY, remaining.toString()).commit()
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -51,6 +75,9 @@ class IntervalTimerService : Service() {
     private var work = 45
     private var rest = 15
     private var rounds = 8
+    private var autoLog = false
+    private var autoSport = ""
+    private var autoExercise = ""
     private var round = 1
     // prepare -> work -> rest -> work ...; jede Phase wird nach Echtzeit berechnet.
     private var phase = "prepare"
@@ -107,8 +134,18 @@ class IntervalTimerService : Service() {
                 playCountdownBeeps(remaining)
             }
 
+            // Restliche Gesamtdauer: aktuelles Intervall sowie sämtliche
+            // folgenden Trainingsintervalle und Pausen. Nur für die App-UI;
+            // die Benachrichtigung verwendet weiterhin 'remaining'.
+            val totalRemaining = when (phase) {
+                "prepare" -> remaining + rounds * work + (rounds - 1) * rest
+                "work" -> remaining + (rounds - round) * (work + rest)
+                else -> remaining + (rounds - round) * work +
+                    max(0, rounds - round - 1) * rest
+            }
             state = mapOf("running" to true, "phase" to phase,
-                "round" to round, "remaining" to remaining)
+                "round" to round, "remaining" to remaining,
+                "totalRemaining" to totalRemaining)
             if (lastShown != remaining || passedBoundary) {
                 lastShown = remaining
                 (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
@@ -142,6 +179,9 @@ class IntervalTimerService : Service() {
                 work = intent.getIntExtra("work", 45).coerceIn(1, 3600)
                 rest = intent.getIntExtra("rest", 15).coerceIn(0, 3600)
                 rounds = intent.getIntExtra("rounds", 8).coerceIn(1, 200)
+                autoLog = intent.getBooleanExtra("autoLog", false)
+                autoSport = intent.getStringExtra("autoSport")?.trim() ?: ""
+                autoExercise = intent.getStringExtra("autoExercise")?.trim() ?: ""
                 round = 1
                 phase = "prepare"
                 running = true
@@ -215,8 +255,29 @@ class IntervalTimerService : Service() {
         playSequence(count = 2, durationMs = 600, gapMs = 200,
             frequencies = intArrayOf(880, 880), onDone = onDone)
 
+    /** Speichert einen vollständigen Durchlauf für die spätere Flutter-Übernahme.
+     * Android hält die Einträge auch dann vor, wenn die App geschlossen ist.
+     */
+    private fun queueCompletedSession() {
+        if (!autoLog || autoSport.isBlank() || autoExercise.isBlank()) return
+        val values = JSONArray(pendingCompletions(this))
+        values.put(JSONObject().apply {
+            put("id", UUID.randomUUID().toString())
+            put("sport", autoSport)
+            put("exercise", autoExercise)
+            put("completedAtMs", System.currentTimeMillis())
+            put("work", work)
+            put("rest", rest)
+            put("rounds", rounds)
+        })
+        val stored = getSharedPreferences(COMPLETED_PREFS, Context.MODE_PRIVATE)
+            .edit().putString(PENDING_KEY, values.toString()).commit()
+        if (!stored) Log.e("FitterTimer", "Abgeschlossene Aktivität konnte nicht gespeichert werden")
+    }
+
     /** Am Trainingsende vier deutlich längere Töne mit anderer Melodie. */
     private fun finishWithFourLongBeeps() {
+        queueCompletedSession()
         running = false
         handler.removeCallbacks(ticker)
         state = mapOf("running" to false, "completed" to true)

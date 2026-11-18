@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -22,10 +23,25 @@ class FitnessApp extends StatefulWidget {
 }
 
 class _FitnessAppState extends State<FitnessApp> with WidgetsBindingObserver {
+  Timer? _completionPoller;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Auch bei geschlossener Timer-Ansicht abgeschlossene Einheiten zeitnah
+    // übernehmen. Ist die App pausiert, wird beim Fortsetzen nachgetragen.
+    _completionPoller = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(widget.store.importCompletedIntervalSessions());
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(widget.store.importCompletedIntervalSessions());
+    }
   }
 
   @override
@@ -36,6 +52,7 @@ class _FitnessAppState extends State<FitnessApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _completionPoller?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

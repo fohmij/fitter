@@ -5,13 +5,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fitness_data.dart';
 import 'fitness_time.dart';
 import 'fitness_ui.dart';
 
 /// Bottom-sheet UI. Der Android-Vordergrunddienst verwaltet laufende Timer
 /// unabhängig davon, ob dieses Sheet gerade geöffnet ist.
 class IntervalTimerPage extends StatefulWidget {
-  const IntervalTimerPage({super.key});
+  final FitnessStore store;
+  final VoidCallback onOpenSettings;
+  const IntervalTimerPage({super.key, required this.store,
+    required this.onOpenSettings});
 
   @override
   State<IntervalTimerPage> createState() => _IntervalTimerPageState();
@@ -77,6 +81,9 @@ class _IntervalTimerPageState extends State<IntervalTimerPage> {
     try {
       final value = await _channel.invokeMapMethod<String, dynamic>('status');
       if (mounted) setState(() { _status = value ?? {}; _error = null; });
+      if (value?['completed'] == true) {
+        unawaited(widget.store.importCompletedIntervalSessions());
+      }
     } on PlatformException catch (e) {
       if (mounted) setState(() => _error = e.message ?? e.code);
     } on MissingPluginException {
@@ -99,8 +106,16 @@ class _IntervalTimerPageState extends State<IntervalTimerPage> {
     setState(() { _starting = true; _error = null; });
     try {
       await _saveValues();
+      final sport = widget.store.intervalAutoLogSport;
+      final exercise = widget.store.intervalAutoLogExercise.trim();
+      final autoLog = widget.store.intervalAutoLogEnabled &&
+          sport != null && widget.store.availableSports.contains(sport) &&
+          exercise.isNotEmpty;
       await _channel.invokeMethod<void>('start', {
         'work': work, 'rest': rest, 'rounds': rounds,
+        'autoLog': autoLog,
+        'autoSport': autoLog ? sport : '',
+        'autoExercise': autoLog ? exercise : '',
       });
       await _refresh();
     } catch (e) {
@@ -136,6 +151,7 @@ class _IntervalTimerPageState extends State<IntervalTimerPage> {
     final colors = theme.colorScheme;
     final running = _status['running'] == true;
     final remaining = (_status['remaining'] as num?)?.toInt() ?? 0;
+    final totalRemaining = (_status['totalRemaining'] as num?)?.toInt() ?? remaining;
     final round = (_status['round'] as num?)?.toInt() ?? 0;
     final phase = switch (_status['phase']) {
       'prepare' => 'Vorbereiten',
@@ -165,7 +181,18 @@ class _IntervalTimerPageState extends State<IntervalTimerPage> {
               style: theme.textTheme.displayLarge?.copyWith(
                 fontSize: 66, fontWeight: FontWeight.w800,
                 fontFeatures: const [FontFeature.tabularFigures()]))),
-            const SizedBox(height: 36),
+            const SizedBox(height: 12),
+            Text('Gesamtzeit verbleibend · inkl. Pausen',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant)),
+            const SizedBox(height: 4),
+            Text(formatCompactTime(totalRemaining),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()])),
+            const SizedBox(height: 28),
             FilledButton.icon(onPressed: _stop, icon: const Icon(Icons.stop_rounded),
               label: const Text('Beenden')),
           ] else ...[
@@ -188,6 +215,22 @@ class _IntervalTimerPageState extends State<IntervalTimerPage> {
               icon: const Icon(Icons.play_arrow_rounded),
               label: const Text('Starten')),
           ],
+          const SizedBox(height: 12),
+          Center(child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.center,
+            spacing: 4,
+            children: [
+              Text(widget.store.intervalAutoLogEnabled
+                  ? 'Aktivitätseintrag nach Abschluss: an'
+                  : 'Aktivitätseintrag nach Abschluss: aus',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant)),
+              TextButton(onPressed: widget.onOpenSettings,
+                child: const Text('Einstellungen',
+                  style: TextStyle(fontSize: 12))),
+            ],
+          )),
           if (_error != null) Padding(
             padding: const EdgeInsets.only(top: 18),
             child: Text(_error!, textAlign: TextAlign.center,

@@ -52,6 +52,9 @@ class MainActivity : FlutterActivity() {
                                 putExtra("work", work)
                                 putExtra("rest", rest)
                                 putExtra("rounds", rounds)
+                                putExtra("autoLog", call.argument<Boolean>("autoLog") == true)
+                                putExtra("autoSport", call.argument<String>("autoSport") ?: "")
+                                putExtra("autoExercise", call.argument<String>("autoExercise") ?: "")
                             }
                             try {
                                 androidx.core.content.ContextCompat.startForegroundService(this, intent)
@@ -68,6 +71,13 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "status" -> result.success(IntervalTimerService.status())
+                    "getCompletedSessions" -> result.success(
+                        IntervalTimerService.pendingCompletions(this))
+                    "ackCompletedSessions" -> {
+                        val ids = call.argument<List<String>>("ids") ?: emptyList()
+                        IntervalTimerService.acknowledgeCompletions(this, ids)
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }

@@ -1162,7 +1162,12 @@ class WorkoutsPage extends StatelessWidget {
         showDragHandle: true,
         builder: (_) => FractionallySizedBox(
           heightFactor: 0.85,
-          child: const IntervalTimerPage(),
+          child: IntervalTimerPage(store: store, onOpenSettings: () {
+            Navigator.of(context).pop();
+            Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => SettingsPage(
+                store: store, focusTimerSettings: true)));
+          }),
         ),
       ),
     )),
@@ -1256,8 +1261,10 @@ class _ProgressPageState extends State<ProgressPage> {
   /// Die Karte zeigt vorne den Gewichtsverlauf, hinten die letzten fünf
   /// Messungen. Beide Seiten haben exakt dieselbe Höhe und Breite.
   Widget _buildWeightCard(List<WeightEntry> weights) {
-    final latest = weights.isEmpty ? null : weights.last;
-    final first = weights.isEmpty ? null : weights.first;
+    // Der Filter betrifft Diagramm und zugehörige Kennzahlen, nicht die Historie.
+    final chartWeights = weights.where(widget.store.shouldShowWeightOnChart).toList();
+    final latest = chartWeights.isEmpty ? null : chartWeights.last;
+    final first = chartWeights.isEmpty ? null : chartWeights.first;
     final difference = latest == null || first == null
         ? null : latest.kg - first.kg;
     // Auch bei größerer Systemschrift bleibt Platz für Diagramm und Historie.
@@ -1302,7 +1309,7 @@ class _ProgressPageState extends State<ProgressPage> {
                 ..rotateY(showBack ? math.pi : 0),
               child: showBack
                   ? _weightCardBack(weights.reversed.take(5).toList())
-                  : _weightCardFront(weights, latest, difference),
+                  : _weightCardFront(chartWeights, latest, difference),
             ),
           );
         },
@@ -1327,8 +1334,8 @@ class _ProgressPageState extends State<ProgressPage> {
   /// Navigator entfernt ist. Dadurch wird die Fortschrittsseite nicht während
   /// der laufenden Schließanimation neu aufgebaut.
   Future<void> _editWeightReferenceLines() async {
-    ModalRoute<List<double?>>? sheetRoute;
-    final values = await showModalBottomSheet<List<double?>>(
+    ModalRoute<_WeightChartSettings>? sheetRoute;
+    final values = await showModalBottomSheet<_WeightChartSettings>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1338,12 +1345,13 @@ class _ProgressPageState extends State<ProgressPage> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
       builder: (sheetContext) {
-        sheetRoute ??= ModalRoute.of<List<double?>>(sheetContext);
+        sheetRoute ??= ModalRoute.of<_WeightChartSettings>(sheetContext);
         return _WeightReferenceLinesSheet(
           startKg: widget.store.weightStartKg,
           goalKg: widget.store.weightGoalKg,
           axisMinKg: widget.store.weightAxisMinKg,
           axisMaxKg: widget.store.weightAxisMaxKg,
+          timeFilter: widget.store.weightChartTimeFilter,
         );
       },
     );
@@ -1353,13 +1361,14 @@ class _ProgressPageState extends State<ProgressPage> {
     if (sheetRoute != null) await sheetRoute!.completed;
     if (!mounted) return;
     widget.store.setWeightReferenceLines(
-      startKg: values[0],
-      goalKg: values[1],
+      startKg: values.startKg,
+      goalKg: values.goalKg,
     );
     widget.store.setWeightAxisRange(
-      minKg: values[2]?.toInt(),
-      maxKg: values[3]?.toInt(),
+      minKg: values.axisMinKg,
+      maxKg: values.axisMaxKg,
     );
+    widget.store.setWeightChartTimeFilter(values.timeFilter);
   }
 
   Widget _weightCardFront(
@@ -1383,16 +1392,23 @@ class _ProgressPageState extends State<ProgressPage> {
                 Text('Zuletzt gemessen am ${fullDate(latest.date)}'
                     '${latest.timeOfDay == null ? '' : ' · ${latest.timeOfDay!.label}'}',
                   style: TextStyle(color: muted, fontSize: 12)),
+                if (widget.store.weightChartTimeFilter.isNotEmpty)
+                  Text('Filter: ${WeightTimeOfDay.values.where(
+                    widget.store.weightChartTimeFilter.contains,
+                  ).map((time) => time.label).join(', ')}',
+                    style: TextStyle(color: muted, fontSize: 11)),
               ] else
-                const Padding(
-                  padding: EdgeInsets.only(top: 10),
-                  child: Text('Noch kein Gewicht erfasst',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(widget.store.weightChartTimeFilter.isNotEmpty
+                      ? 'Keine Messungen für diesen Filter'
+                      : 'Noch kein Gewicht erfasst',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
                 ),
             ],
           )),
           IconButton(
-            tooltip: 'Start-, Zielgewicht und Diagrammbereich einstellen',
+            tooltip: 'Start-, Zielgewicht, Diagrammbereich und Messzeiten einstellen',
             icon: const Icon(Icons.tune_rounded),
             color: accent,
             onPressed: _editWeightReferenceLines,
@@ -1775,6 +1791,14 @@ class _ProgressPageState extends State<ProgressPage> {
 }
 
 
+typedef _WeightChartSettings = ({
+  double? startKg,
+  double? goalKg,
+  int? axisMinKg,
+  int? axisMaxKg,
+  Set<WeightTimeOfDay> timeFilter,
+});
+
 /// Eigentümer der Textfeld-Controller ist das Bottom Sheet selbst. Die
 /// Controller bleiben damit auch während der Schließanimation gültig.
 class _WeightReferenceLinesSheet extends StatefulWidget {
@@ -1782,9 +1806,10 @@ class _WeightReferenceLinesSheet extends StatefulWidget {
   final double? goalKg;
   final int? axisMinKg;
   final int? axisMaxKg;
+  final Set<WeightTimeOfDay> timeFilter;
 
   const _WeightReferenceLinesSheet({this.startKg, this.goalKg,
-      this.axisMinKg, this.axisMaxKg});
+      this.axisMinKg, this.axisMaxKg, required this.timeFilter});
 
   @override
   State<_WeightReferenceLinesSheet> createState() =>
@@ -1796,10 +1821,12 @@ class _WeightReferenceLinesSheetState extends State<_WeightReferenceLinesSheet> 
   late final TextEditingController _goalController;
   late final TextEditingController _axisMinController;
   late final TextEditingController _axisMaxController;
+  late Set<WeightTimeOfDay> _timeFilter;
 
   @override
   void initState() {
     super.initState();
+    _timeFilter = Set<WeightTimeOfDay>.of(widget.timeFilter);
     _startController = TextEditingController(
       text: widget.startKg == null ? '' : formatDecimal(widget.startKg!),
     );
@@ -1834,9 +1861,15 @@ class _WeightReferenceLinesSheetState extends State<_WeightReferenceLinesSheet> 
     return value != null && value >= 1 && value <= 1000 ? value : null;
   }
 
-  void _closeWith(List<double?> values) {
+  void _save({required bool clearReferenceLines}) {
     FocusScope.of(context).unfocus();
-    Navigator.of(context).pop(values);
+    Navigator.of(context).pop<_WeightChartSettings>((
+      startKg: clearReferenceLines ? null : _parseKg(_startController.text),
+      goalKg: clearReferenceLines ? null : _parseKg(_goalController.text),
+      axisMinKg: _parseAxis(_axisMinController.text),
+      axisMaxKg: _parseAxis(_axisMaxController.text),
+      timeFilter: Set<WeightTimeOfDay>.of(_timeFilter),
+    ));
   }
 
   @override
@@ -1917,21 +1950,48 @@ class _WeightReferenceLinesSheetState extends State<_WeightReferenceLinesSheet> 
           const SizedBox(height: 10),
           Text('Messungen außerhalb der Spanne bleiben gespeichert, sind im Diagramm aber ausgeblendet.',
             style: TextStyle(color: muted, fontSize: 12)),
+          const SizedBox(height: 20),
+          const Text('Messzeitpunkte im Diagramm', style: TextStyle(
+            fontWeight: FontWeight.w800, fontSize: 15)),
+          const SizedBox(height: 8),
+          Text('Wähle eine oder mehrere Tageszeiten. „Alle“ zeigt auch ältere Messungen ohne Tageszeit.',
+            style: TextStyle(color: muted, fontSize: 12)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            FilterChip(
+              label: const Text('Alle'),
+              labelStyle: TextStyle(color: muted, fontWeight: FontWeight.w600),
+              selected: _timeFilter.isEmpty,
+              selectedColor: softBlue,
+              checkmarkColor: muted,
+              onSelected: (_) => setState(() => _timeFilter.clear()),
+            ),
+            for (final time in WeightTimeOfDay.values)
+              FilterChip(
+                label: Text(time.label),
+                labelStyle: TextStyle(color: muted, fontWeight: FontWeight.w600),
+                selected: _timeFilter.contains(time),
+                selectedColor: softBlue,
+                checkmarkColor: muted,
+                onSelected: (enabled) => setState(() {
+                  if (enabled) {
+                    _timeFilter.add(time);
+                  } else {
+                    _timeFilter.remove(time);
+                  }
+                }),
+              ),
+          ]),
           const SizedBox(height: 24),
           Row(children: [
             TextButton(
-              onPressed: axisInvalid ? null : () => _closeWith(<double?>[
-                null, null, minKg?.toDouble(), maxKg?.toDouble()]),
+              onPressed: axisInvalid ? null : () => _save(clearReferenceLines: true),
               child: const Text('Beide entfernen'),
             ),
             const SizedBox(width: 12),
             Expanded(child: FilledButton(
-              onPressed: startInvalid || goalInvalid || axisInvalid ? null : () =>
-                  _closeWith(<double?>[
-                    _parseKg(_startController.text),
-                    _parseKg(_goalController.text),
-                    minKg?.toDouble(), maxKg?.toDouble(),
-                  ]),
+              onPressed: startInvalid || goalInvalid || axisInvalid ? null :
+                  () => _save(clearReferenceLines: false),
               child: const Text('Speichern'),
             )),
           ]),

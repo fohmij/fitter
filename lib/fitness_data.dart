@@ -318,16 +318,32 @@ class FitnessStore extends ChangeNotifier {
   // Deaktivierte Standards werden dauerhaft gespeichert und sind wieder hinzufügbar.
   List<String> disabledDefaultSports = [];
   int weeklyGoal = 3;
+  /// Automatischer Aktivitätseintrag ausschließlich nach vollständig
+  /// abgeschlossenem Intervalltraining; standardmäßig deaktiviert.
+  bool intervalAutoLogEnabled = false;
+  String? intervalAutoLogSport;
+  String intervalAutoLogExercise = 'Intervalltraining';
+  static const MethodChannel _intervalTimerChannel =
+      MethodChannel('fitter/interval_timer');
+  bool _importingIntervalSessions = false;
   /// Optionale Referenzlinien im Gewichtsdiagramm (kg).
   double? weightStartKg;
   double? weightGoalKg;
   int? weightAxisMinKg;
   int? weightAxisMaxKg;
+  /// Leere Auswahl = alle Messungen (auch ältere ohne Tageszeit).
+  /// Ansonsten werden ausschließlich die gewählten Messzeiten angezeigt.
+  Set<WeightTimeOfDay> weightChartTimeFilter = <WeightTimeOfDay>{};
+
+  bool shouldShowWeightOnChart(WeightEntry entry) =>
+      weightChartTimeFilter.isEmpty ||
+      (entry.timeOfDay != null && weightChartTimeFilter.contains(entry.timeOfDay));
   List<String> progressSectionOrder = [...defaultProgressSectionOrder];
   AppAppearance appearance = AppAppearance.system;
   bool loading = true;
   String? loadError;
   Future<void> _pendingWrite = Future<void>.value();
+  bool _lastWriteSucceeded = true;
 
   List<String> get availableSports => [
     ...defaultSports.where((sport) => !disabledDefaultSports.contains(sport)),
@@ -340,10 +356,21 @@ class FitnessStore extends ChangeNotifier {
       if (raw != null) {
         final j = jsonDecode(raw) as Map<String, dynamic>;
         weeklyGoal = ((j['weeklyGoal'] as num?)?.toInt() ?? 3).clamp(1, 7).toInt();
+        intervalAutoLogEnabled = j['intervalAutoLogEnabled'] == true;
+        intervalAutoLogSport = (j['intervalAutoLogSport'] as String?)?.trim();
+        intervalAutoLogExercise = (j['intervalAutoLogExercise'] as String?)
+            ?.trim().isNotEmpty == true
+            ? (j['intervalAutoLogExercise'] as String).trim()
+            : 'Intervalltraining';
         weightStartKg = (j['weightStartKg'] as num?)?.toDouble();
         weightGoalKg = (j['weightGoalKg'] as num?)?.toDouble();
         weightAxisMinKg = (j['weightAxisMinKg'] as num?)?.toInt();
         weightAxisMaxKg = (j['weightAxisMaxKg'] as num?)?.toInt();
+        final savedWeightTimes = (j['weightChartTimeFilter'] is List)
+            ? (j['weightChartTimeFilter'] as List).whereType<String>().toSet()
+            : <String>{};
+        weightChartTimeFilter = WeightTimeOfDay.values
+            .where((time) => savedWeightTimes.contains(time.name)).toSet();
         if (weightAxisMinKg == null || weightAxisMaxKg == null ||
             weightAxisMinKg! >= weightAxisMaxKg!) {
           weightAxisMinKg = null;
@@ -411,6 +438,9 @@ class FitnessStore extends ChangeNotifier {
       notifyListeners();
       // Nach einem Update oder einer Neuinstallation die Widget-Auswahl füllen.
       _syncChallengeWidgets();
+      // Native Abschlüsse werden auch dann nachgetragen, wenn Flutter während
+      // des letzten Intervalls nicht geöffnet war.
+      await importCompletedIntervalSessions();
     }
   }
 
@@ -418,10 +448,14 @@ class FitnessStore extends ChangeNotifier {
     notifyListeners();
     final payload = jsonEncode({
       'weeklyGoal': weeklyGoal,
+      'intervalAutoLogEnabled': intervalAutoLogEnabled,
+      'intervalAutoLogSport': intervalAutoLogSport,
+      'intervalAutoLogExercise': intervalAutoLogExercise,
       'weightStartKg': weightStartKg,
       'weightGoalKg': weightGoalKg,
       'weightAxisMinKg': weightAxisMinKg,
       'weightAxisMaxKg': weightAxisMaxKg,
+      'weightChartTimeFilter': weightChartTimeFilter.map((time) => time.name).toList(),
       'progressSectionOrder': progressSectionOrder,
       'appearance': appearance.name,
       'customSports': customSports,
@@ -433,10 +467,101 @@ class FitnessStore extends ChangeNotifier {
       'challenges': challenges.map((e) => e.toJson()).toList(),
     });
     _pendingWrite = _pendingWrite.then((_) async {
-      await _preferences.setString(_key, payload);
-    }).catchError((Object error) {
-      debugPrint('Speichern fehlgeschlagen: $error');
+      try {
+        await _preferences.setString(_key, payload);
+        _lastWriteSucceeded = true;
+      } catch (error) {
+        _lastWriteSucceeded = false;
+        debugPrint('Speichern fehlgeschlagen: $error');
+      }
     });
+  }
+
+  void setIntervalAutoLog({bool? enabled, String? sport, String? exercise}) {
+    final nextEnabled = enabled ?? intervalAutoLogEnabled;
+    final nextSport = sport ?? intervalAutoLogSport;
+    final nextExercise = exercise ?? intervalAutoLogExercise;
+    if (nextEnabled == intervalAutoLogEnabled &&
+        nextSport == intervalAutoLogSport &&
+        nextExercise == intervalAutoLogExercise) return;
+    intervalAutoLogEnabled = nextEnabled;
+    intervalAutoLogSport = nextSport;
+    intervalAutoLogExercise = nextExercise;
+    _commit();
+  }
+
+  /// Liest abgeschlossene Trainingseinheiten aus der nativen Warteschlange.
+  /// Die ID ist stabil: wiederholtes Importieren legt keine Duplikate an.
+  /// Erst nach dem Schreiben der Fitness-Daten wird der native Eintrag quittiert.
+  Future<void> importCompletedIntervalSessions() async {
+    if (loading || _importingIntervalSessions || kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) return;
+    _importingIntervalSessions = true;
+    try {
+      final raw = await _intervalTimerChannel.invokeMethod<String>(
+          'getCompletedSessions');
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      final handled = <String>[];
+      var changed = false;
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        final session = Map<String, dynamic>.from(item);
+        final id = session['id'] as String?;
+        final sport = session['sport'] as String?;
+        final exercise = session['exercise'] as String?;
+        final endMs = (session['completedAtMs'] as num?)?.toInt();
+        final work = (session['work'] as num?)?.toInt() ?? 0;
+        final rest = (session['rest'] as num?)?.toInt() ?? 0;
+        final rounds = (session['rounds'] as num?)?.toInt() ?? 0;
+        if (id == null || id.isEmpty || sport == null || sport.trim().isEmpty ||
+            exercise == null || exercise.trim().isEmpty || endMs == null ||
+            work < 1 || work > 3600 || rest < 0 || rest > 3600 ||
+            rounds < 1 || rounds > 200) continue;
+        final entryId = 'interval_$id';
+        if (!activities.any((entry) => entry.id == entryId)) {
+          final activeSeconds = work * rounds + rest * (rounds - 1);
+          activities = [...activities, SportEntry(
+            id: entryId,
+            sport: sport.trim(),
+            date: DateTime.fromMillisecondsSinceEpoch(endMs),
+            minutes: (activeSeconds / 60).ceil(),
+            durationSeconds: activeSeconds,
+            kind: ActivityKind.sets,
+            exercise: exercise.trim(),
+            sets: rounds,
+            secondsPerSet: work,
+            restSeconds: rest,
+            note: 'Automatisch vom Intervall-Timer eingetragen',
+          )];
+          changed = true;
+        }
+        handled.add(id);
+      }
+      if (changed || !_lastWriteSucceeded) {
+        _commit();
+        await _pendingWrite;
+        // Nicht quittieren, solange der Eintrag nicht dauerhaft gespeichert ist.
+        if (!_lastWriteSucceeded) return;
+      } else if (handled.isNotEmpty) {
+        // Eventuell noch ausstehende Schreibvorgänge erst abschließen.
+        await _pendingWrite;
+        if (!_lastWriteSucceeded) return;
+      }
+      if (handled.isNotEmpty) {
+        await _intervalTimerChannel.invokeMethod<void>(
+          'ackCompletedSessions', <String, Object>{'ids': handled});
+      }
+    } on MissingPluginException {
+      // Android-Integration steht bei Tests und anderen Plattformen nicht bereit.
+    } on PlatformException catch (error) {
+      debugPrint('Intervall-Abschlüsse konnten nicht übernommen werden: $error');
+    } on FormatException catch (error) {
+      debugPrint('Ungültige gespeicherte Timer-Abschlüsse: $error');
+    } finally {
+      _importingIntervalSessions = false;
+    }
   }
 
   void setAppearance(AppAppearance value) {
@@ -520,6 +645,12 @@ class FitnessStore extends ChangeNotifier {
     if (weightAxisMinKg == minKg && weightAxisMaxKg == maxKg) return;
     weightAxisMinKg = minKg;
     weightAxisMaxKg = maxKg;
+    _commit();
+  }
+
+  void setWeightChartTimeFilter(Set<WeightTimeOfDay> selected) {
+    if (setEquals(weightChartTimeFilter, selected)) return;
+    weightChartTimeFilter = Set<WeightTimeOfDay>.of(selected);
     _commit();
   }
 
