@@ -3,55 +3,61 @@
     android:id="@+id/challenge_widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:gravity="center_horizontal"
-    android:padding="6dp"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingLeft="10dp"
+    android:paddingRight="10dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp"
     android:background="@drawable/fitter_challenge_widget_background">
-
-    <TextView
-        android:id="@+id/challenge_widget_title"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:ellipsize="end"
-        android:maxLines="2"
-        android:textColor="#EFF4FB"
-        android:textSize="10sp"
-        android:textStyle="bold"
-        android:text="Challenge" />
-
-    <TextView
-        android:id="@+id/challenge_widget_elapsed"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
         android:layout_weight="1"
-        android:gravity="center"
-        android:includeFontPadding="false"
-        android:lineSpacingExtra="4dp"
-        android:textColor="#EFF4FB"
-        android:textSize="17sp"
-        android:textStyle="bold"
-        android:text="0T\n00H\n00M" />
-
-    <TextView
-        android:id="@+id/challenge_widget_status"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:singleLine="true"
-        android:ellipsize="end"
-        android:textColor="#AAB6C7"
-        android:textSize="10sp"
-        android:text="0 %" />
-
-    <ProgressBar
-        android:id="@+id/challenge_widget_progress"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="5dp"
-        android:layout_marginTop="6dp"
-        android:max="100"
-        android:progress="0"
-        android:progressTint="#5DDEB3"
-        android:progressBackgroundTint="#39485B" />
+        android:orientation="vertical"
+        android:gravity="center_vertical">
+        <TextView
+            android:id="@+id/challenge_widget_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textColor="#EFF4FB"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:text="Challenge" />
+        <ProgressBar
+            android:id="@+id/challenge_widget_progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_marginTop="3dp"
+            android:max="100"
+            android:progressTint="#5DDEB3"
+            android:progressBackgroundTint="#39485B" />
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_marginLeft="8dp"
+        android:orientation="vertical"
+        android:gravity="center_vertical|end">
+        <TextView
+            android:id="@+id/challenge_widget_elapsed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:singleLine="true"
+            android:textColor="#EFF4FB"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:text="0T 00H 00M" />
+        <TextView
+            android:id="@+id/challenge_widget_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:singleLine="true"
+            android:textColor="#AAB6C7"
+            android:textSize="9sp"
+            android:text="0 %" />
+    </LinearLayout>
 </LinearLayout>

@@ -45,7 +45,7 @@ class FitterChallengeWidgetProvider : AppWidgetProvider() {
     companion object {
         private const val PREFS = "fitter_challenge_widget_preferences"
         private const val CHALLENGES = "challenges"
-        private const val SMALL_WIDTH_DP = 110
+        private const val EXPANDED_HEIGHT_DP = 95
 
         fun challenges(context: Context): List<JSONObject> {
             val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -90,7 +90,7 @@ class FitterChallengeWidgetProvider : AppWidgetProvider() {
 
         fun render(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val options = manager.getAppWidgetOptions(widgetId)
-            val wide = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) >= SMALL_WIDTH_DP
+            val wide = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) >= EXPANDED_HEIGHT_DP
             val layout = if (wide) R.layout.fitter_challenge_widget_wide
                          else R.layout.fitter_challenge_widget_small
             val views = RemoteViews(context.packageName, layout)
@@ -115,8 +115,8 @@ class FitterChallengeWidgetProvider : AppWidgetProvider() {
                 val progress = (elapsed * 100 / duration).toInt().coerceIn(0, 100)
                 views.setTextViewText(R.id.challenge_widget_title, challenge.optString("title"))
                 views.setTextViewText(R.id.challenge_widget_elapsed, if (wide)
-                    "$days Tage\n${pad(hours)} Std.  ${pad(minutes)} Min."
-                    else "${days}T\n${pad(hours)}H\n${pad(minutes)}M")
+                    "$days Tage  ${pad(hours)} Std.  ${pad(minutes)} Min."
+                    else "${days}T ${pad(hours)}H ${pad(minutes)}M")
                 views.setTextViewText(R.id.challenge_widget_status, if (completed)
                     "Geschafft!" else if (wide) "$progress % geschafft" else "$progress %")
                 views.setProgressBar(R.id.challenge_widget_progress, 100, progress, false)

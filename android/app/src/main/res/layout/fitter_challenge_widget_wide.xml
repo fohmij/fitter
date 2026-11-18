@@ -29,7 +29,7 @@
         android:textColor="#EFF4FB"
         android:textSize="22sp"
         android:textStyle="bold"
-        android:text="0 Tage\n00 Std.  00 Min." />
+        android:text="0 Tage  00 Std.  00 Min." />
 
     <TextView
         android:id="@+id/challenge_widget_status"
