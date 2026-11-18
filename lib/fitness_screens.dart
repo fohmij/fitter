@@ -404,11 +404,20 @@ String activitySummary(SportEntry entry) {
   if (entry.kind == ActivityKind.duration) return formatSeconds(entry.estimatedSeconds);
   if (entry.kind == ActivityKind.kilometers)
     return '${formatDistanceKm(entry.distanceKm ?? 0)} km';
-  final amount = entry.secondsPerSet == null
-      ? '${entry.repetitions ?? 0} Wdh.'
-      : formatSeconds(entry.secondsPerSet!);
-  return '${entry.sets ?? 0} × $amount'
-      '${entry.restSeconds == null ? '' : ' · ${formatSeconds(entry.restSeconds!)} Pause'}';
+  final varyingReps = entry.repetitionsBySet;
+  final varyingTimes = entry.durationBySetSeconds;
+  final String description;
+  if (varyingReps != null && varyingReps.isNotEmpty) {
+    description = '${entry.sets} Sätze · ${varyingReps.join('/')} Wdh.';
+  } else if (varyingTimes != null && varyingTimes.isNotEmpty) {
+    description = '${entry.sets} Sätze · ${varyingTimes.map(formatSeconds).join('/')}';
+  } else {
+    final amount = entry.secondsPerSet == null
+        ? '${entry.repetitions ?? 0} Wdh.'
+        : formatSeconds(entry.secondsPerSet!);
+    description = '${entry.sets ?? 0} × $amount';
+  }
+  return '$description${entry.restSeconds == null ? '' : ' · ${formatSeconds(entry.restSeconds!)} Pause'}';
 }
 
 class ActivityRow extends StatelessWidget {
@@ -1240,6 +1249,7 @@ class _ProgressPageState extends State<ProgressPage> {
   bool _weightIconBackVisible = false;
   double _weightSwipeDistance = 0;
   ExerciseRange _exerciseRange = ExerciseRange.month;
+  ExerciseValueMode _exerciseValueMode = ExerciseValueMode.best;
   String? _selectedSport;
   String? _selectedExercise;
 
@@ -1332,6 +1342,8 @@ class _ProgressPageState extends State<ProgressPage> {
         return _WeightReferenceLinesSheet(
           startKg: widget.store.weightStartKg,
           goalKg: widget.store.weightGoalKg,
+          axisMinKg: widget.store.weightAxisMinKg,
+          axisMaxKg: widget.store.weightAxisMaxKg,
         );
       },
     );
@@ -1343,6 +1355,10 @@ class _ProgressPageState extends State<ProgressPage> {
     widget.store.setWeightReferenceLines(
       startKg: values[0],
       goalKg: values[1],
+    );
+    widget.store.setWeightAxisRange(
+      minKg: values[2]?.toInt(),
+      maxKg: values[3]?.toInt(),
     );
   }
 
@@ -1376,7 +1392,7 @@ class _ProgressPageState extends State<ProgressPage> {
             ],
           )),
           IconButton(
-            tooltip: 'Start- und Zielgewicht einstellen',
+            tooltip: 'Start-, Zielgewicht und Diagrammbereich einstellen',
             icon: const Icon(Icons.tune_rounded),
             color: accent,
             onPressed: _editWeightReferenceLines,
@@ -1410,6 +1426,8 @@ class _ProgressPageState extends State<ProgressPage> {
           range: _range,
           startWeightKg: widget.store.weightStartKg,
           goalWeightKg: widget.store.weightGoalKg,
+          axisMinKg: widget.store.weightAxisMinKg,
+          axisMaxKg: widget.store.weightAxisMaxKg,
         ),
       ],
     ));
@@ -1510,7 +1528,7 @@ class _ProgressPageState extends State<ProgressPage> {
       'rhythm': 'Dein Rhythmus',
       'week': 'Deine Woche',
       'recent': 'Zuletzt gemacht',
-      'exercises': 'Übungen',
+      'exercises': 'Leistungsentwicklung',
       'challenges': 'Challenge-Timer',
       'weight': 'Gewichtsverlauf',
       'records': 'Persönliche Rekorde',
@@ -1579,73 +1597,108 @@ class _ProgressPageState extends State<ProgressPage> {
     final weights = widget.store.sortedWeights;
     final records = widget.store.sortedRecords;
     final sports = exerciseProgressSports(widget.store);
-    final sport = sports.contains(_selectedSport)
-        ? _selectedSport
-        : (sports.contains('Fitness') ? 'Fitness'
-            : (sports.isEmpty ? null : sports.first));
-    final exercises = sport == null
-        ? <String>[] : exerciseNamesForSport(widget.store, sport);
-    final exercise = exercises.contains(_selectedExercise)
-        ? _selectedExercise
-        : (exercises.isEmpty ? null : exercises.first);
+    final combinations = <({String sport, String exercise})>[
+      for (final s in sports)
+        for (final e in exerciseNamesForSport(widget.store, s))
+          (sport: s, exercise: e),
+    ];
+    final selectedCombination = combinations.isEmpty ? null
+        : combinations.firstWhere(
+            (item) => item.sport == _selectedSport &&
+                item.exercise == _selectedExercise,
+            orElse: () => combinations.firstWhere(
+              (item) => item.sport == 'Fitness',
+              orElse: () => combinations.first));
+    final sport = selectedCombination?.sport;
+    final exercise = selectedCombination?.exercise;
     final exerciseMetric = sport != null && exercise != null
         ? exerciseMetricForSport(widget.store, sport, exercise)
         : ExerciseMetric.repetitions;
     final exercisePoints = sport != null && exercise != null
         ? exerciseProgressPoints(widget.store.activities,
             sport: sport, exercise: exercise, range: _exerciseRange,
-            metric: exerciseMetric)
+            metric: exerciseMetric, valueMode: _exerciseValueMode)
         : <ExerciseProgressPoint>[];
     final overview = buildOverviewSections(context, widget.store, widget.onTrack);
     final sections = <String, List<Widget>>{
       ...overview,
       'exercises': [
-      const SectionHeading(title: 'Übungen'),
+      const SectionHeading(title: 'Leistungsentwicklung'),
       WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (sports.isEmpty)
-          Text('Lege zunächst eine Sportart in den Einstellungen an.',
+        if (combinations.isEmpty)
+          Text('Noch keine Übung vorhanden. Lege zuerst eine Satzübung an.',
             style: TextStyle(color: muted))
         else ...[
-          DropdownButtonFormField<String>(
-            key: ValueKey('progress-sport-$sport'),
-            value: sport,
+          DropdownButtonFormField<({String sport, String exercise})>(
+            key: ValueKey('progress-combination-${selectedCombination?.sport}-${selectedCombination?.exercise}'),
+            value: selectedCombination,
             isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Sportart'),
-            items: sports.map((s) => DropdownMenuItem<String>(
-              value: s, child: Text(s, overflow: TextOverflow.ellipsis))).toList(),
-            onChanged: (value) => setState(() {
-              _selectedSport = value;
-              _selectedExercise = null;
-            }),
+            decoration: const InputDecoration(labelText: 'Sportart → Übung',
+              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12)),
+            items: combinations.map((item) =>
+              DropdownMenuItem<({String sport, String exercise})>(
+                value: item,
+                child: Text('${item.sport} → ${item.exercise}',
+                  overflow: TextOverflow.ellipsis),
+              )).toList(),
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() {
+                _selectedSport = value.sport;
+                _selectedExercise = value.exercise;
+              });
+            },
           ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            key: ValueKey('progress-exercise-$sport-$exercise'),
-            value: exercise,
-            isExpanded: true,
-            hint: const Text('Keine Übung vorhanden'),
-            decoration: const InputDecoration(labelText: 'Übung'),
-            items: exercises.map((e) => DropdownMenuItem<String>(
-              value: e, child: Text(e, overflow: TextOverflow.ellipsis))).toList(),
-            onChanged: exercises.isEmpty ? null : (value) =>
-                setState(() => _selectedExercise = value),
-          ),
-          const SizedBox(height: 19),
-          Text(exerciseMetric == ExerciseMetric.duration
-              ? 'Satzdauer pro Satz' : 'Wiederholungen pro Satz', style: TextStyle(
-            fontSize: 14, fontWeight: FontWeight.w700, color: ink)),
           const SizedBox(height: 10),
+          // Gleiche Darstellung wie die Zeitraum-Auswahl im Gewichtsverlauf:
+          // zwei kompakte Schaltflächen mit dunkler Schrift auf hellblauem Grund.
           Row(children: [
-            for (final range in ExerciseRange.values)
-              Expanded(child: Center(
-                child: ChoiceChip(
-                  label: Text(range.label),
-                  selected: _exerciseRange == range,
-                  onSelected: (_) => setState(() => _exerciseRange = range),
-                ),
-              )),
+            Expanded(flex: 2, child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _exerciseRange =
+                  _exerciseRange == ExerciseRange.month
+                      ? ExerciseRange.year : ExerciseRange.month),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: softBlue,
+                  borderRadius: BorderRadius.circular(12)),
+                child: Text(_exerciseRange.label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12,
+                    fontWeight: FontWeight.w700, color: ink)),
+              ),
+            )),
+            const SizedBox(width: 3),
+            Expanded(flex: 3, child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _exerciseValueMode =
+                  switch (_exerciseValueMode) {
+                    ExerciseValueMode.best => ExerciseValueMode.average,
+                    ExerciseValueMode.average => ExerciseValueMode.sum,
+                    ExerciseValueMode.sum => ExerciseValueMode.best,
+                  }),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: softBlue,
+                  borderRadius: BorderRadius.circular(12)),
+                child: Text(switch (_exerciseValueMode) {
+                    ExerciseValueMode.best => exerciseMetric == ExerciseMetric.duration
+                        ? 'Längste Zeit' : 'Meiste Wdh.',
+                    ExerciseValueMode.average => exerciseMetric == ExerciseMetric.duration
+                        ? 'Ø Zeit' : 'Ø Wdh.',
+                    ExerciseValueMode.sum => exerciseMetric == ExerciseMetric.duration
+                        ? 'Summe Zeit' : 'Summe Wdh.',
+                  },
+                  textAlign: TextAlign.center,
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12,
+                    fontWeight: FontWeight.w700, color: ink)),
+              ),
+            )),
           ]),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           if (exercise == null)
             SizedBox(height: 150, child: Center(child: Text(
               'Noch keine Übung eingetragen.',
@@ -1653,10 +1706,27 @@ class _ProgressPageState extends State<ProgressPage> {
           else ...[
             ExerciseChart(points: exercisePoints, range: _exerciseRange,
               metric: exerciseMetric),
+            const SizedBox(height: 8),
+            Row(children: [
+              Container(width: 18, height: 3, decoration: BoxDecoration(
+                color: accent, borderRadius: BorderRadius.circular(2))),
+              const SizedBox(width: 8),
+              Expanded(child: Text(switch (_exerciseValueMode) {
+                  ExerciseValueMode.best => exerciseMetric == ExerciseMetric.duration
+                      ? 'Längste Satzdauer je Training'
+                      : 'Meiste Wiederholungen in einem Satz je Training',
+                  ExerciseValueMode.average => exerciseMetric == ExerciseMetric.duration
+                      ? 'Durchschnittliche Satzdauer je Training'
+                      : 'Durchschnittliche Wiederholungen je Satz',
+                  ExerciseValueMode.sum => exerciseMetric == ExerciseMetric.duration
+                      ? 'Gesamtdauer aller Sätze je Training'
+                      : 'Summe aller Wiederholungen je Training',
+                }, style: TextStyle(color: muted, fontSize: 12))),
+            ]),
             if (exercisePoints.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 9),
               Text(
-                'Zuletzt: ${exerciseMetric == ExerciseMetric.duration ? formatSeconds(exercisePoints.last.secondsPerSet ?? 0) : '${exercisePoints.last.repetitionsPerSet} Wdh.'} je Satz · '
+                'Zuletzt: ${exerciseMetric == ExerciseMetric.duration ? formatSeconds(exercisePoints.last.value.round()) : '${formatDecimal(exercisePoints.last.value)} Wdh.'} · '
                 '${exercisePoints.last.sets} Sätze · '
                 '${fullDate(exercisePoints.last.date)}',
                 style: TextStyle(color: muted, fontSize: 12),
@@ -1710,8 +1780,11 @@ class _ProgressPageState extends State<ProgressPage> {
 class _WeightReferenceLinesSheet extends StatefulWidget {
   final double? startKg;
   final double? goalKg;
+  final int? axisMinKg;
+  final int? axisMaxKg;
 
-  const _WeightReferenceLinesSheet({this.startKg, this.goalKg});
+  const _WeightReferenceLinesSheet({this.startKg, this.goalKg,
+      this.axisMinKg, this.axisMaxKg});
 
   @override
   State<_WeightReferenceLinesSheet> createState() =>
@@ -1721,6 +1794,8 @@ class _WeightReferenceLinesSheet extends StatefulWidget {
 class _WeightReferenceLinesSheetState extends State<_WeightReferenceLinesSheet> {
   late final TextEditingController _startController;
   late final TextEditingController _goalController;
+  late final TextEditingController _axisMinController;
+  late final TextEditingController _axisMaxController;
 
   @override
   void initState() {
@@ -1731,12 +1806,20 @@ class _WeightReferenceLinesSheetState extends State<_WeightReferenceLinesSheet> 
     _goalController = TextEditingController(
       text: widget.goalKg == null ? '' : formatDecimal(widget.goalKg!),
     );
+    _axisMinController = TextEditingController(
+      text: widget.axisMinKg?.toString() ?? '',
+    );
+    _axisMaxController = TextEditingController(
+      text: widget.axisMaxKg?.toString() ?? '',
+    );
   }
 
   @override
   void dispose() {
     _startController.dispose();
     _goalController.dispose();
+    _axisMinController.dispose();
+    _axisMaxController.dispose();
     super.dispose();
   }
 
@@ -1744,6 +1827,11 @@ class _WeightReferenceLinesSheetState extends State<_WeightReferenceLinesSheet> 
     final value = double.tryParse(input.trim().replaceAll(',', '.'));
     return value != null && value.isFinite && value > 0 && value <= 1000
         ? value : null;
+  }
+
+  int? _parseAxis(String input) {
+    final value = int.tryParse(input.trim());
+    return value != null && value >= 1 && value <= 1000 ? value : null;
   }
 
   void _closeWith(List<double?> values) {
@@ -1757,6 +1845,12 @@ class _WeightReferenceLinesSheetState extends State<_WeightReferenceLinesSheet> 
     final goalText = _goalController.text.trim();
     final startInvalid = startText.isNotEmpty && _parseKg(startText) == null;
     final goalInvalid = goalText.isNotEmpty && _parseKg(goalText) == null;
+    final minText = _axisMinController.text.trim();
+    final maxText = _axisMaxController.text.trim();
+    final minKg = _parseAxis(minText);
+    final maxKg = _parseAxis(maxText);
+    final axisInvalid = (minText.isEmpty != maxText.isEmpty) ||
+        (minText.isNotEmpty && (minKg == null || maxKg == null || minKg >= maxKg));
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -1766,10 +1860,10 @@ class _WeightReferenceLinesSheetState extends State<_WeightReferenceLinesSheet> 
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Gewichtslinien', style: TextStyle(
+          const Text('Gewichtsdiagramm', style: TextStyle(
             fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
-          Text('Felder leer lassen, um eine Linie auszublenden.',
+          Text('Leere Linienfelder blenden die Linie aus. Leere Bereichsfelder verwenden die automatische Skala.',
             style: TextStyle(color: muted, fontSize: 13)),
           const SizedBox(height: 22),
           TextField(
@@ -1793,18 +1887,50 @@ class _WeightReferenceLinesSheetState extends State<_WeightReferenceLinesSheet> 
               errorText: goalInvalid ? 'Bitte gültiges Gewicht eingeben' : null,
             ),
           ),
+          const SizedBox(height: 20),
+          const Text('Angezeigte Gewichtsspanne', style: TextStyle(
+            fontWeight: FontWeight.w800, fontSize: 15)),
+          const SizedBox(height: 6),
+          Text('Optional: feste Unter- und Obergrenze in ganzen kg.',
+            style: TextStyle(color: muted, fontSize: 12)),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: TextField(
+              controller: _axisMinController,
+              keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'Von', suffixText: 'kg'),
+            )),
+            const SizedBox(width: 12),
+            Expanded(child: TextField(
+              controller: _axisMaxController,
+              keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'Bis', suffixText: 'kg'),
+            )),
+          ]),
+          if (axisInvalid) ...[
+            const SizedBox(height: 6),
+            const Text('Bitte beide Grenzen eingeben (Von kleiner als Bis, 1–1000 kg).',
+              style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+          ],
+          const SizedBox(height: 10),
+          Text('Messungen außerhalb der Spanne bleiben gespeichert, sind im Diagramm aber ausgeblendet.',
+            style: TextStyle(color: muted, fontSize: 12)),
           const SizedBox(height: 24),
           Row(children: [
             TextButton(
-              onPressed: () => _closeWith(<double?>[null, null]),
+              onPressed: axisInvalid ? null : () => _closeWith(<double?>[
+                null, null, minKg?.toDouble(), maxKg?.toDouble()]),
               child: const Text('Beide entfernen'),
             ),
             const SizedBox(width: 12),
             Expanded(child: FilledButton(
-              onPressed: startInvalid || goalInvalid ? null : () =>
+              onPressed: startInvalid || goalInvalid || axisInvalid ? null : () =>
                   _closeWith(<double?>[
                     _parseKg(_startController.text),
                     _parseKg(_goalController.text),
+                    minKg?.toDouble(), maxKg?.toDouble(),
                   ]),
               child: const Text('Speichern'),
             )),

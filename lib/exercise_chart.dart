@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'fitness_data.dart';
 import 'fitness_ui.dart';
+import 'chart_calendar_axis.dart';
 
 /// Zeitraum wie beim Gewichtsverlauf: die letzten 30 bzw. 365 Tage.
 enum ExerciseRange { month, year }
@@ -14,14 +15,26 @@ extension ExerciseRangeLabel on ExerciseRange {
 /// Die Achse passt sich dem Satztyp an: Wiederholungen oder Sekunden.
 enum ExerciseMetric { repetitions, duration }
 
-/// Jeder Punkt steht für eine protokollierte Einheit. Eine Einheit speichert
-/// bislang einen gemeinsamen Wert für die Sätze, nicht jeden Satz einzeln.
+/// Auswertung sämtlicher Sätze einer protokollierten Aktivität.
+enum ExerciseValueMode { best, average, sum }
+
+extension ExerciseValueModeLabel on ExerciseValueMode {
+  String get label => switch (this) {
+    ExerciseValueMode.best => 'Bester Wert',
+    ExerciseValueMode.average => 'Durchschnitt',
+    ExerciseValueMode.sum => 'Summe',
+  };
+}
+
+/// Jeder Punkt steht für eine Einheit: Bestwert, Durchschnitt oder Summe ihrer Sätze.
+/// Bei älteren Einträgen ohne Satzliste ist der Wert in allen Sätzen gleich.
 class ExerciseProgressPoint {
   final String activityId;
   final DateTime date;
   final int repetitionsPerSet;
   final int? secondsPerSet;
   final int sets;
+  final double? selectedValue;
 
   const ExerciseProgressPoint({
     required this.activityId,
@@ -29,9 +42,11 @@ class ExerciseProgressPoint {
     required this.repetitionsPerSet,
     required this.sets,
     this.secondsPerSet,
+    this.selectedValue,
   });
 
-  int get value => secondsPerSet ?? repetitionsPerSet;
+  double get value => selectedValue ??
+      (secondsPerSet ?? repetitionsPerSet).toDouble();
 }
 
 bool _hasChartableSets(SportEntry entry) =>
@@ -39,15 +54,18 @@ bool _hasChartableSets(SportEntry entry) =>
     entry.exercise != null &&
     entry.exercise!.trim().isNotEmpty &&
     (entry.sets ?? 0) > 0 &&
-    (entry.secondsPerSet == null
-        ? (entry.repetitions ?? 0) > 0
-        : entry.secondsPerSet! > 0);
+    (entry.setUnit == SetUnit.repetitions
+        ? entry.repetitionValues.every((value) => value > 0)
+        : entry.durationValues.every((value) => value > 0));
 
 bool _hasChartableExercise(WorkoutExercise exercise) =>
     exercise.name.trim().isNotEmpty &&
     exercise.sets > 0 &&
-    (exercise.secondsPerSet == null
-        ? exercise.reps > 0 : exercise.secondsPerSet! > 0);
+    (exercise.secondsPerSet == null && exercise.durationBySetSeconds == null
+        ? (exercise.repetitionsBySet?.every((value) => value > 0) ??
+            exercise.reps > 0)
+        : (exercise.durationBySetSeconds?.every((value) => value > 0) ??
+            ((exercise.secondsPerSet ?? 0) > 0)));
 
 bool _matchesExercise(SportEntry entry, String sport, String exercise) =>
     _hasChartableSets(entry) &&
@@ -112,7 +130,7 @@ ExerciseMetric exerciseMetricForSport(
       return date == 0 ? b.id.compareTo(a.id) : date;
     });
   if (sessions.isNotEmpty) {
-    return sessions.first.secondsPerSet != null
+    return sessions.first.setUnit == SetUnit.seconds
         ? ExerciseMetric.duration : ExerciseMetric.repetitions;
   }
   for (final workout in store.workouts.reversed) {
@@ -123,7 +141,7 @@ ExerciseMetric exerciseMetricForSport(
     for (final item in workout.exercises.reversed) {
       if (_hasChartableExercise(item) &&
           item.name.trim().toLowerCase() == exercise.trim().toLowerCase()) {
-        return item.secondsPerSet != null
+        return item.secondsPerSet != null || item.durationBySetSeconds != null
             ? ExerciseMetric.duration : ExerciseMetric.repetitions;
       }
     }
@@ -137,6 +155,7 @@ List<ExerciseProgressPoint> exerciseProgressPoints(
   required String exercise,
   required ExerciseRange range,
   ExerciseMetric? metric,
+  ExerciseValueMode valueMode = ExerciseValueMode.best,
   DateTime? referenceDate,
 }) {
   final end = dayOnly(referenceDate ?? DateTime.now());
@@ -150,20 +169,29 @@ List<ExerciseProgressPoint> exerciseProgressPoints(
   // Ohne explizite Auswahl folgt die Darstellung der neuesten protokollierten
   // Einheit; die Fortschrittsseite übergibt denselben Typ explizit.
   final selectedMetric = metric ??
-      (matching.isNotEmpty && matching.first.secondsPerSet != null
+      (matching.isNotEmpty && matching.first.setUnit == SetUnit.seconds
           ? ExerciseMetric.duration : ExerciseMetric.repetitions);
   final filtered = <ExerciseProgressPoint>[];
   for (final entry in matching) {
-    final isTimed = entry.secondsPerSet != null;
+    final isTimed = entry.setUnit == SetUnit.seconds;
     if (isTimed != (selectedMetric == ExerciseMetric.duration)) continue;
     final date = dayOnly(entry.date);
     if (date.isBefore(start) || date.isAfter(end)) continue;
+    final values = isTimed ? entry.durationValues : entry.repetitionValues;
+    if (values.isEmpty || values.any((value) => value <= 0)) continue;
+    final total = values.fold<int>(0, (sum, value) => sum + value);
+    final selectedValue = switch (valueMode) {
+      ExerciseValueMode.best => values.reduce(math.max).toDouble(),
+      ExerciseValueMode.average => total / values.length,
+      ExerciseValueMode.sum => total.toDouble(),
+    };
     filtered.add(ExerciseProgressPoint(
       activityId: entry.id,
       date: date,
-      repetitionsPerSet: entry.repetitions ?? 0,
-      secondsPerSet: entry.secondsPerSet,
+      repetitionsPerSet: entry.repetitions ?? entry.repetitionValues.first,
+      secondsPerSet: isTimed ? (entry.secondsPerSet ?? values.first) : null,
       sets: entry.sets!,
+      selectedValue: selectedValue,
     ));
   }
   filtered.sort((a, b) {
@@ -275,23 +303,11 @@ class _ExerciseChartPainter extends CustomPainter {
           : '${maximum - step * i}', Offset(2, y - 7));
     }
 
-    const abbreviatedMonths = [
-      'Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez',
-    ];
-    final tickCount = range == ExerciseRange.month ? 3 : 5;
-    for (var i = 0; i < tickCount; i++) {
-      final ratio = i / (tickCount - 1);
-      final d = DateTime.fromMillisecondsSinceEpoch(
-        (_dayStamp(start) + interval * ratio).round(), isUtc: true);
-      final label = range == ExerciseRange.month
-          ? '${d.day}. ${abbreviatedMonths[d.month - 1]}'
-          : '${abbreviatedMonths[d.month - 1]} ${d.year % 100}';
-      final align = i == 0 ? TextAlign.left
-          : i == tickCount - 1 ? TextAlign.right : TextAlign.center;
-      _drawLabel(canvas, label, Offset(left + width * ratio, size.height - 23),
-          align: align);
-    }
+    ChartDateAxis.paint(canvas, size: size, start: start, end: end,
+      mode: range == ExerciseRange.month
+          ? ChartCalendarAxis.month : ChartCalendarAxis.year,
+      left: left, right: right, top: top, bottom: bottom,
+      textColor: labelColor, gridColor: gridColor);
 
     Offset position(ExerciseProgressPoint point) => Offset(
       left + width * ((_dayStamp(point.date) - _dayStamp(start)) / interval)

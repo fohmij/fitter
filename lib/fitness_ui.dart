@@ -294,7 +294,7 @@ class SportBubble extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: 44, height: 44,
     decoration: BoxDecoration(color: softBlue, borderRadius: BorderRadius.circular(13)),
-    child: Icon(sportIcon(sport), color: accent, size: 22),
+    child: Icon(sportIcon(sport), color: ink, size: 22),
   );
 }
 

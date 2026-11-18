@@ -3,7 +3,8 @@ import 'fitness_data.dart';
 import 'fitness_ui.dart';
 import 'fitness_time.dart';
 
-Widget modalFrame(BuildContext context, {required String title, required List<Widget> children}) {
+Widget modalFrame(BuildContext context, {required String title,
+    required List<Widget> children, bool manualHandle = true}) {
   final keyboard = MediaQuery.viewInsetsOf(context).bottom;
   final availableHeight = MediaQuery.sizeOf(context).height - keyboard - 28;
   return AnimatedPadding(
@@ -19,9 +20,12 @@ Widget modalFrame(BuildContext context, {required String title, required List<Wi
           padding: const EdgeInsets.fromLTRB(22, 22, 22, 26),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min, children: [
-              Center(child: Container(width: 34, height: 4,
-                decoration: BoxDecoration(color: border, borderRadius: BorderRadius.circular(2)))),
-              const SizedBox(height: 23),
+              if (manualHandle) ...[
+                Center(child: Container(width: 34, height: 4,
+                  decoration: BoxDecoration(color: border,
+                    borderRadius: BorderRadius.circular(2)))),
+                const SizedBox(height: 23),
+              ],
               Text(title, style: const TextStyle(fontSize: 23,
                 fontWeight: FontWeight.w800, letterSpacing: -.5)),
               const SizedBox(height: 22),
@@ -54,6 +58,93 @@ void formError(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
 
+OverlayEntry? _activityInputToast;
+
+void _dismissActivityInputToast() {
+  final entry = _activityInputToast;
+  _activityInputToast = null;
+  if (entry == null) return;
+  entry.remove();
+  entry.dispose();
+}
+
+/// Fehlermeldung über dem Aktivitäts-Bottom-Sheet anzeigen, auch bei
+/// geöffneter Tastatur. Ein SnackBar der Seite läge hinter dem Bottom Sheet.
+void activityInputToast(BuildContext context, String message) {
+  final overlay = Overlay.of(context, rootOverlay: true);
+  _dismissActivityInputToast();
+
+  late final OverlayEntry entry;
+  entry = OverlayEntry(builder: (overlayContext) {
+    final colors = Theme.of(overlayContext).colorScheme;
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: MediaQuery.viewInsetsOf(overlayContext).bottom + 24,
+      child: IgnorePointer(child: Material(
+        elevation: 8,
+        color: colors.errorContainer,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(children: [
+            Icon(Icons.error_outline_rounded, color: colors.onErrorContainer),
+            const SizedBox(width: 12),
+            Expanded(child: Text(message, style: TextStyle(
+              color: colors.onErrorContainer, fontWeight: FontWeight.w600))),
+          ]),
+        ),
+      )),
+    );
+  });
+  _activityInputToast = entry;
+  overlay.insert(entry);
+  Future<void>.delayed(const Duration(seconds: 4), () {
+    if (!identical(_activityInputToast, entry)) return;
+    _activityInputToast = null;
+    entry.remove();
+    entry.dispose();
+  });
+}
+
+/// Erlaubt genau einen positiven Wert pro Satz, z. B. "3, 4, 5".
+/// Leerzeichen, Semikolon und Komma sind Trennzeichen.
+List<int>? _parseIndividualReps(String text, [int? expectedCount]) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return null;
+  final groups = trimmed.split(RegExp(r'[,;\n]'));
+  if (groups.any((group) => group.trim().isEmpty)) return null;
+  final parts = groups.expand((group) => group.trim().split(RegExp(r'\s+')))
+      .where((value) => value.isNotEmpty).toList();
+  if (parts.isEmpty || parts.length > 1000 ||
+      (expectedCount != null && parts.length != expectedCount)) return null;
+  final values = parts.map(int.tryParse).toList();
+  if (values.any((value) => value == null || value <= 0 || value > 10000)) {
+    return null;
+  }
+  return values.cast<int>();
+}
+
+/// Für einzelne Zeitintervalle sind mm:ss und hh:mm:ss zulässig.
+List<int>? _parseIndividualTimes(String text, [int? expectedCount]) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return null;
+  final parts = trimmed.split(RegExp(r'[,;\n]'))
+      .map((value) => value.trim()).toList();
+  if (parts.isEmpty || parts.length > 1000 ||
+      parts.any((value) => value.isEmpty) ||
+      (expectedCount != null && parts.length != expectedCount)) return null;
+  final values = parts.map((value) {
+    final normalized = RegExp(r'^\d{1,2}:[0-5]\d$').hasMatch(value)
+        ? '00:${value.padLeft(5, '0')}' : value;
+    return parseHms(normalized);
+  }).toList();
+  if (values.any((value) => value == null || value < 1 || value > 86400)) {
+    return null;
+  }
+  return values.cast<int>();
+}
+
 /// Drei Arten: Dauer, Sätze mit Wiederholungen / Zeit oder Wegstrecke in km.
 /// Bei Sätzen kann eine Pause zwischen den Sätzen angegeben werden.
 Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
@@ -71,6 +162,11 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
   final exercise = TextEditingController(text: existing?.exercise ?? firstExercise?.name ?? '');
   final sets = TextEditingController(text: '${existing?.sets ?? firstExercise?.sets ?? 3}');
   final reps = TextEditingController(text: '${existing?.repetitions ?? firstExercise?.reps ?? 5}');
+  final individualReps = TextEditingController(text:
+      (existing?.repetitionsBySet ?? firstExercise?.repetitionsBySet)?.join(', ') ?? '');
+  final individualTimes = TextEditingController(text:
+      (existing?.durationBySetSeconds ?? firstExercise?.durationBySetSeconds)
+          ?.map(formatHms).join(', ') ?? '');
   final interval = TextEditingController(text: formatHms(
       existing?.secondsPerSet ?? firstExercise?.secondsPerSet ?? 120));
   final rest = TextEditingController(text: (existing?.restSeconds ?? firstExercise?.restSeconds) == null
@@ -85,7 +181,8 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
     choices.add(historicSport);
   }
   if (choices.isEmpty) {
-    for (final controller in [durationField, kilometers, exercise, sets, reps, interval, rest, note]) {
+    for (final controller in [durationField, kilometers, exercise, sets, reps,
+        individualReps, individualTimes, interval, rest, note]) {
       controller.dispose();
     }
     formError(context, 'Bitte füge zuerst in den Einstellungen eine Sportart hinzu.');
@@ -99,16 +196,24 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
   var saveAsTemplate = false;
   var selectedTemplate = fromWorkout;
   var setUnit = existing?.setUnit ??
-      (firstExercise?.secondsPerSet == null ? SetUnit.repetitions : SetUnit.seconds);
+      (firstExercise?.secondsPerSet == null && firstExercise?.durationBySetSeconds == null
+          ? SetUnit.repetitions : SetUnit.seconds);
+  var differentSets = existing?.repetitionsBySet != null ||
+      existing?.durationBySetSeconds != null ||
+      firstExercise?.repetitionsBySet != null ||
+      firstExercise?.durationBySetSeconds != null;
 
-  return await showModalBottomSheet<DateTime>(
+  final savedDate = await showModalBottomSheet<DateTime>(
     context: context, isScrollControlled: true, useSafeArea: true,
-    backgroundColor: cardColor, showDragHandle: false,
+    backgroundColor: cardColor, showDragHandle: true,
+    enableDrag: true, isDismissible: true,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
     builder: (sheetContext) => RouteControllers(
-      controllers: [durationField, kilometers, exercise, sets, reps, interval, rest, note],
+      controllers: [durationField, kilometers, exercise, sets, reps,
+          individualReps, individualTimes, interval, rest, note],
       child: StatefulBuilder(builder: (sheetContext, setSheetState) =>
-      modalFrame(sheetContext, title: existing == null ? 'Aktivität eintragen' : 'Eintrag bearbeiten', children: [
+      modalFrame(sheetContext, manualHandle: false,
+        title: existing == null ? 'Aktivität eintragen' : 'Eintrag bearbeiten', children: [
         if (store.workouts.isNotEmpty) ...[
           formLabel('Gespeicherte Vorlage verwenden'),
           DropdownButtonFormField<String>(
@@ -132,9 +237,15 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
                 exercise.text = entry.name;
                 sets.text = entry.sets.toString();
                 reps.text = entry.reps.toString();
+                individualReps.text = entry.repetitionsBySet?.join(', ') ?? '';
+                individualTimes.text = entry.durationBySetSeconds
+                    ?.map(formatHms).join(', ') ?? '';
+                differentSets = entry.repetitionsBySet != null ||
+                    entry.durationBySetSeconds != null;
                 kilometers.text = entry.distanceKm == null
                     ? '' : formatDistanceKm(entry.distanceKm!);
-                setUnit = entry.secondsPerSet == null ? SetUnit.repetitions : SetUnit.seconds;
+                setUnit = entry.secondsPerSet == null && entry.durationBySetSeconds == null
+                    ? SetUnit.repetitions : SetUnit.seconds;
                 if (entry.secondsPerSet != null) {
                   interval.text = formatHms(entry.secondsPerSet!);
                   if (template.kind == ActivityKind.duration) {
@@ -204,23 +315,80 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
               selected: setUnit == SetUnit.seconds,
               onSelected: (_) => setSheetState(() => setUnit = SetUnit.seconds)),
           ]),
-          SizedBox(height: 16),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              formLabel('Sätze *'),
-              TextField(controller: sets, keyboardType: TextInputType.number,
-                decoration: InputDecoration(hintText: '3')),
-            ])),
-            SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              formLabel(setUnit == SetUnit.repetitions ? 'Wdh. je Satz *' : 'Zeit je Satz * (hh:mm:ss)'),
-              if (setUnit == SetUnit.repetitions)
-                TextField(controller: reps, keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(hintText: '5'))
-              else hmsField(interval, hint: '00:02:00'),
-            ])),
-          ]),
-          SizedBox(height: 16),
+          const SizedBox(height: 12),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Unterschiedliche Werte pro Satz'),
+            subtitle: Text(setUnit == SetUnit.repetitions
+                ? 'Zum Beispiel 3, 4, 5 Wiederholungen'
+                : 'Zum Beispiel 01:00, 01:30, 02:00'),
+            value: differentSets,
+            onChanged: (enabled) => setSheetState(() {
+              differentSets = enabled;
+              if (enabled) {
+                final count = int.tryParse(sets.text.trim()) ?? 0;
+                if (count > 0 && count <= 1000) {
+                  if (setUnit == SetUnit.repetitions &&
+                      individualReps.text.trim().isEmpty) {
+                    individualReps.text = List.filled(count, reps.text.trim()).join(', ');
+                  } else if (setUnit == SetUnit.seconds &&
+                      individualTimes.text.trim().isEmpty) {
+                    individualTimes.text = List.filled(count,
+                        interval.text.trim()).join(', ');
+                  }
+                }
+              } else {
+                final values = setUnit == SetUnit.repetitions
+                    ? _parseIndividualReps(individualReps.text)
+                    : _parseIndividualTimes(individualTimes.text);
+                if (values != null) sets.text = values.length.toString();
+              }
+            }),
+          ),
+          const SizedBox(height: 12),
+          if (differentSets) ...[
+            formLabel(setUnit == SetUnit.repetitions
+                ? 'Wiederholungen für jeden Satz *'
+                : 'Zeit für jeden Satz * (mm:ss oder hh:mm:ss)'),
+            TextField(
+              controller: setUnit == SetUnit.repetitions
+                  ? individualReps : individualTimes,
+              keyboardType: TextInputType.text,
+              maxLines: 2,
+              onChanged: (_) => setSheetState(() {}),
+              decoration: InputDecoration(
+                hintText: setUnit == SetUnit.repetitions
+                    ? '3, 4, 5' : '01:00, 01:30, 02:00',
+                helperText: 'Ein Wert pro Satz, durch Komma getrennt',
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text('Anzahl der Sätze: ${(
+                setUnit == SetUnit.repetitions
+                    ? _parseIndividualReps(individualReps.text)
+                    : _parseIndividualTimes(individualTimes.text))?.length ?? '–'}',
+              style: TextStyle(color: muted, fontSize: 12)),
+          ] else ...[
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+                formLabel('Sätze *'),
+                TextField(controller: sets, keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(hintText: '3')),
+              ])),
+              const SizedBox(width: 12),
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+                formLabel(setUnit == SetUnit.repetitions
+                    ? 'Wdh. je Satz *' : 'Zeit je Satz * (hh:mm:ss)'),
+                if (setUnit == SetUnit.repetitions)
+                  TextField(controller: reps, keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(hintText: '5'))
+                else hmsField(interval, hint: '00:02:00'),
+              ])),
+            ]),
+          ],
+          const SizedBox(height: 16),
           formLabel('Pause zwischen Sätzen (hh:mm:ss, optional)'),
           hmsField(rest, hint: '00:01:30'),
           SizedBox(height: 9),
@@ -249,49 +417,89 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
           int? setCount;
           int? repetitions;
           int? secondsPerSet;
+          List<int>? repetitionsBySet;
+          List<int>? durationBySetSeconds;
           int? restSeconds;
           if (kind == ActivityKind.duration) {
             durationSeconds = parseHms(durationField.text);
             if (durationSeconds == null || durationSeconds < 1 || durationSeconds > 86400) {
-              formError(sheetContext, 'Dauer als hh:mm:ss (max. 24:00:00) eingeben.');
+              activityInputToast(sheetContext,
+                  'Dauer: Bitte hh:mm:ss eingeben, z. B. 00:45:00 (maximal 24 Stunden).');
               return;
             }
             duration = (durationSeconds / 60).ceil();
           } else if (kind == ActivityKind.kilometers) {
-            distanceKm = double.tryParse(
-                kilometers.text.trim().replaceAll(',', '.'));
+            distanceKm = double.tryParse(kilometers.text.trim().replaceAll(',', '.'));
             if (distanceKm == null || !distanceKm.isFinite ||
                 distanceKm <= 0 || distanceKm > 100000) {
-              formError(sheetContext, 'Bitte eine gültige Strecke in km eingeben.');
+              activityInputToast(sheetContext,
+                  'Strecke: Bitte eine positive Kilometerzahl eingeben, z. B. 5,25.');
               return;
             }
           } else {
-            setCount = int.tryParse(sets.text.trim());
-            if (exercise.text.trim().isEmpty || setCount == null || setCount < 1 || setCount > 1000) {
-              formError(sheetContext, 'Bitte Übung und eine gültige Satzzahl eingeben.');
+            if (exercise.text.trim().isEmpty) {
+              activityInputToast(sheetContext,
+                  'Übung: Bitte einen Namen eingeben, z. B. Klimmzüge.');
               return;
             }
-            if (rest.text.trim().isNotEmpty) {
-              restSeconds = parseHms(rest.text);
-              if (restSeconds == null || restSeconds < 0 || restSeconds > 3600) {
-                formError(sheetContext, 'Pause als hh:mm:ss (max. 01:00:00) eingeben.');
+            if (!differentSets) {
+              setCount = int.tryParse(sets.text.trim());
+              if (setCount == null || setCount < 1 || setCount > 1000) {
+                activityInputToast(sheetContext,
+                    'Sätze: Bitte eine ganze Zahl zwischen 1 und 1000 eingeben.');
                 return;
               }
             }
             if (setUnit == SetUnit.repetitions) {
-              repetitions = int.tryParse(reps.text.trim());
-              if (repetitions == null || repetitions < 1 || repetitions > 10000) {
-                formError(sheetContext, 'Bitte gültige Wiederholungen eingeben.');
-                return;
+              if (differentSets) {
+                repetitionsBySet = _parseIndividualReps(individualReps.text);
+                if (repetitionsBySet == null) {
+                  activityInputToast(sheetContext,
+                      'Wiederholungen je Satz: Positive ganze Zahlen mit Komma trennen, z. B. 3, 4, 5 (maximal 1000 Sätze).');
+                  return;
+                }
+                setCount = repetitionsBySet.length;
+                repetitions = repetitionsBySet.first;
+              } else {
+                repetitions = int.tryParse(reps.text.trim());
+                if (repetitions == null || repetitions < 1 || repetitions > 10000) {
+                  activityInputToast(sheetContext,
+                      'Wiederholungen je Satz: Bitte eine ganze Zahl von 1 bis 10000 eingeben.');
+                  return;
+                }
               }
             } else {
-              secondsPerSet = parseHms(interval.text);
-              if (secondsPerSet == null || secondsPerSet < 1 || secondsPerSet > 86400) {
-                formError(sheetContext, 'Zeit pro Satz als hh:mm:ss eingeben (max. 24:00:00).');
+              if (differentSets) {
+                durationBySetSeconds = _parseIndividualTimes(individualTimes.text);
+                if (durationBySetSeconds == null) {
+                  activityInputToast(sheetContext,
+                      'Zeit je Satz: Zeiten mit Komma trennen, z. B. 01:00, 01:30, 02:00 (jeweils höchstens 24 Stunden).');
+                  return;
+                }
+                setCount = durationBySetSeconds.length;
+                secondsPerSet = durationBySetSeconds.first;
+              } else {
+                secondsPerSet = parseHms(interval.text);
+                if (secondsPerSet == null || secondsPerSet < 1 || secondsPerSet > 86400) {
+                  activityInputToast(sheetContext,
+                      'Zeit je Satz: Bitte hh:mm:ss eingeben, z. B. 00:02:00.');
+                  return;
+                }
+              }
+            }
+            if (rest.text.trim().isNotEmpty) {
+              restSeconds = parseHms(rest.text);
+              if (restSeconds == null || restSeconds < 0 || restSeconds > 3600) {
+                activityInputToast(sheetContext,
+                    'Pause zwischen Sätzen: Bitte hh:mm:ss eingeben (maximal 01:00:00).');
                 return;
               }
-              final totalSeconds = setCount * secondsPerSet + (setCount - 1) * (restSeconds ?? 0);
-              duration = (totalSeconds / 60).ceil();
+            }
+            if (setUnit == SetUnit.seconds) {
+              final totalSeconds = durationBySetSeconds == null
+                  ? setCount! * secondsPerSet!
+                  : durationBySetSeconds.fold<int>(0, (sum, value) => sum + value);
+              duration = ((totalSeconds + (setCount! - 1) * (restSeconds ?? 0)) / 60).ceil();
             }
           }
           store.saveActivity(SportEntry(
@@ -301,7 +509,10 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
             workoutName: selectedTemplate?.name ?? existing?.workoutName,
             kind: kind, exercise: kind == ActivityKind.sets ? exercise.text.trim() : null,
             sets: setCount, repetitions: repetitions,
-            secondsPerSet: secondsPerSet, restSeconds: restSeconds,
+            secondsPerSet: secondsPerSet,
+            repetitionsBySet: repetitionsBySet,
+            durationBySetSeconds: durationBySetSeconds,
+            restSeconds: restSeconds,
           ));
           if (saveAsTemplate && existing == null) {
             final templateName = switch (kind) {
@@ -316,6 +527,8 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
                 sets: kind == ActivityKind.sets ? setCount! : 1,
                 reps: kind == ActivityKind.sets ? (repetitions ?? 0) : 0,
                 secondsPerSet: kind == ActivityKind.sets ? secondsPerSet : durationSeconds,
+                repetitionsBySet: repetitionsBySet,
+                durationBySetSeconds: durationBySetSeconds,
                 restSeconds: restSeconds, distanceKm: distanceKm,
               )],
               kind: kind,
@@ -325,6 +538,8 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
         }, child: Text('Aktivität speichern')),
       ]))),
   );
+  _dismissActivityInputToast();
+  return savedDate;
 }
 
 Future<void> showWeightForm(BuildContext context, FitnessStore store,
@@ -481,29 +696,77 @@ Future<WorkoutExercise?> showExerciseForm(BuildContext context, {WorkoutExercise
   final name = TextEditingController(text: existing?.name ?? '');
   final sets = TextEditingController(text: (existing?.sets ?? 3).toString());
   final reps = TextEditingController(text: (existing?.reps ?? 10).toString());
+  final individualReps = TextEditingController(
+      text: existing?.repetitionsBySet?.join(', ') ?? '');
+  final individualTimes = TextEditingController(
+      text: existing?.durationBySetSeconds?.map(formatHms).join(', ') ?? '');
   final timeField = TextEditingController(text: formatHms(existing?.secondsPerSet ?? 120));
   final rest = TextEditingController(text: existing?.restSeconds == null
       ? '' : formatHms(existing!.restSeconds!));
-  var timed = existing?.secondsPerSet != null;
+  var timed = existing?.secondsPerSet != null || existing?.durationBySetSeconds != null;
+  var differentSets = existing?.repetitionsBySet != null ||
+      existing?.durationBySetSeconds != null;
   final result = await showDialog<WorkoutExercise>(context: context, builder: (dialogContext) =>
-    RouteControllers(controllers: [name, sets, reps, timeField, rest], child: StatefulBuilder(builder: (dialogContext, refresh) => AlertDialog(
+    RouteControllers(controllers: [name, sets, reps, individualReps,
+        individualTimes, timeField, rest], child: StatefulBuilder(builder: (dialogContext, refresh) => AlertDialog(
       title: Text(existing == null ? 'Übung hinzufügen' : 'Übung bearbeiten'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start, children: [
         formLabel('Übung'),
         TextField(controller: name, autofocus: true,
           decoration: InputDecoration(hintText: 'z. B. Klimmzüge')),
-        SizedBox(height: 12),
-        formLabel('Sätze'),
-        TextField(controller: sets, keyboardType: TextInputType.number),
-        SizedBox(height: 12),
+        if (!differentSets) ...[
+          const SizedBox(height: 12),
+          formLabel('Sätze'),
+          TextField(controller: sets, keyboardType: TextInputType.number),
+        ],
+        const SizedBox(height: 12),
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero, title: Text('Zeit statt Wiederholungen'),
           value: timed, onChanged: (v) => refresh(() => timed = v)),
-        formLabel(timed ? 'Zeit pro Satz (hh:mm:ss)' : 'Wiederholungen pro Satz'),
-        if (timed) hmsField(timeField, hint: '00:02:00')
-        else TextField(controller: reps, keyboardType: TextInputType.number,
-          decoration: const InputDecoration(hintText: '10')),
+        if (!differentSets) ...[
+          formLabel(timed ? 'Zeit pro Satz (hh:mm:ss)' : 'Wiederholungen pro Satz'),
+          if (timed) hmsField(timeField, hint: '00:02:00')
+          else TextField(controller: reps, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(hintText: '10')),
+        ],
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Unterschiedliche Werte pro Satz'),
+          value: differentSets,
+          onChanged: (value) => refresh(() {
+            differentSets = value;
+            final count = int.tryParse(sets.text.trim()) ?? 0;
+            if (value && count > 0 && count <= 1000) {
+              if (timed && individualTimes.text.trim().isEmpty) {
+                individualTimes.text = List.filled(count, timeField.text).join(', ');
+              } else if (!timed && individualReps.text.trim().isEmpty) {
+                individualReps.text = List.filled(count, reps.text).join(', ');
+              }
+            } else if (!value) {
+              final values = timed
+                  ? _parseIndividualTimes(individualTimes.text)
+                  : _parseIndividualReps(individualReps.text);
+              if (values != null) sets.text = values.length.toString();
+            }
+          }),
+        ),
+        if (differentSets) ...[
+          formLabel(timed ? 'Zeit je Satz (mit Komma getrennt)'
+              : 'Wiederholungen je Satz (mit Komma getrennt)'),
+          TextField(
+            controller: timed ? individualTimes : individualReps,
+            maxLines: 2,
+            onChanged: (_) => refresh(() {}),
+            decoration: InputDecoration(hintText: timed
+                ? '01:00, 01:30, 02:00' : '3, 4, 5'),
+          ),
+          const SizedBox(height: 6),
+          Text('Anzahl der Sätze: ${(
+              timed ? _parseIndividualTimes(individualTimes.text)
+                    : _parseIndividualReps(individualReps.text))?.length ?? '–'}',
+            style: TextStyle(color: muted, fontSize: 12)),
+        ],
         SizedBox(height: 12),
         formLabel('Pause zwischen Sätzen (hh:mm:ss, optional)'),
         hmsField(rest, hint: '00:01:30'),
@@ -511,19 +774,44 @@ Future<WorkoutExercise?> showExerciseForm(BuildContext context, {WorkoutExercise
       actions: [
         TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text('Abbrechen')),
         FilledButton(onPressed: () {
-          final s = int.tryParse(sets.text.trim());
+          if (name.text.trim().isEmpty) {
+            formError(dialogContext, 'Übung: Bitte einen Namen eingeben.');
+            return;
+          }
+          final variedReps = differentSets && !timed
+              ? _parseIndividualReps(individualReps.text) : null;
+          final variedTimes = differentSets && timed
+              ? _parseIndividualTimes(individualTimes.text) : null;
+          final s = differentSets
+              ? (timed ? variedTimes?.length : variedReps?.length)
+              : int.tryParse(sets.text.trim());
+          if (s == null || s < 1 || s > 1000) {
+            formError(dialogContext, differentSets
+                ? 'Satzwerte: Bitte gültige, kommaseparierte Werte angeben (maximal 1000 Sätze).'
+                : 'Sätze: Bitte eine ganze Zahl zwischen 1 und 1000 eingeben.');
+            return;
+          }
           final r = int.tryParse(reps.text.trim());
           final perSet = parseHms(timeField.text);
+          if (!timed && !differentSets && (r == null || r < 1 || r > 10000)) {
+            formError(dialogContext, 'Wiederholungen: Bitte eine positive ganze Zahl eingeben.');
+            return;
+          }
+          if (timed && !differentSets &&
+              (perSet == null || perSet <= 0 || perSet > 86400)) {
+            formError(dialogContext, 'Zeit pro Satz: Bitte hh:mm:ss eingeben.');
+            return;
+          }
           final pause = rest.text.trim().isEmpty ? null : parseHms(rest.text);
-          if (name.text.trim().isEmpty || s == null || s < 1 || s > 1000 ||
-              (!timed && (r == null || r < 1 || r > 10000)) ||
-              (timed && (perSet == null || perSet <= 0 || perSet > 86400)) ||
-              (rest.text.trim().isNotEmpty && (pause == null || pause < 0 || pause > 3600))) {
-            formError(dialogContext, 'Bitte gültige Angaben zur Übung eingeben.');
+          if (rest.text.trim().isNotEmpty &&
+              (pause == null || pause < 0 || pause > 3600)) {
+            formError(dialogContext, 'Pause: Bitte hh:mm:ss eingeben (maximal 01:00:00).');
             return;
           }
           Navigator.pop(dialogContext, WorkoutExercise(name: name.text.trim(), sets: s,
-            reps: timed ? 0 : r!, secondsPerSet: timed ? perSet : null,
+            reps: timed ? 0 : (variedReps?.first ?? r!),
+            secondsPerSet: timed ? (variedTimes?.first ?? perSet) : null,
+            repetitionsBySet: variedReps, durationBySetSeconds: variedTimes,
             restSeconds: pause));
         }, child: Text('Übernehmen')),
       ],
@@ -531,9 +819,14 @@ Future<WorkoutExercise?> showExerciseForm(BuildContext context, {WorkoutExercise
   return result;
 }
 
-String exerciseDescription(WorkoutExercise e) =>
-    '${e.sets} × ${e.secondsPerSet == null ? '${e.reps} Wdh.' : formatSeconds(e.secondsPerSet!)}'
-    '${e.restSeconds == null ? '' : ' · ${formatSeconds(e.restSeconds!)} Pause'}';
+String exerciseDescription(WorkoutExercise e) {
+  final values = e.repetitionsBySet?.join('/') ??
+      e.durationBySetSeconds?.map(formatSeconds).join('/');
+  final description = values != null
+      ? '${e.sets} Sätze · $values${e.secondsPerSet == null ? ' Wdh.' : ''}'
+      : '${e.sets} × ${e.secondsPerSet == null ? '${e.reps} Wdh.' : formatSeconds(e.secondsPerSet!)}';
+  return '$description${e.restSeconds == null ? '' : ' · ${formatSeconds(e.restSeconds!)} Pause'}';
+}
 
 class WorkoutEditorPage extends StatefulWidget {
   final FitnessStore store;

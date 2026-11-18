@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Zeigt Kilometer ohne künstliches Runden auf eine Nachkommastelle an.
@@ -45,20 +46,40 @@ class SportEntry {
   final int? sets;
   final int? repetitions;
   final int? secondsPerSet;
+  /// Einzelwerte pro Satz; null bedeutet derselbe Wert in jedem Satz.
+  final List<int>? repetitionsBySet;
+  final List<int>? durationBySetSeconds;
   final int? restSeconds;
 
   const SportEntry({required this.id, required this.sport, required this.date,
     required this.minutes, this.durationSeconds, this.distanceKm, this.note = '', this.workoutName,
     this.kind = ActivityKind.duration, this.exercise, this.sets,
-    this.repetitions, this.secondsPerSet, this.restSeconds});
+    this.repetitions, this.secondsPerSet, this.repetitionsBySet,
+    this.durationBySetSeconds, this.restSeconds});
 
-  SetUnit get setUnit => secondsPerSet != null ? SetUnit.seconds : SetUnit.repetitions;
+  SetUnit get setUnit => (secondsPerSet != null || durationBySetSeconds != null)
+      ? SetUnit.seconds : SetUnit.repetitions;
+
+  /// Alte Datensätze ohne Satzliste werden wie bislang als gleiche Sätze gelesen.
+  List<int> get repetitionValues => repetitionsBySet != null &&
+          repetitionsBySet!.length == (sets ?? 0) &&
+          repetitionsBySet!.every((v) => v > 0)
+      ? repetitionsBySet!
+      : List<int>.filled(sets ?? 0, repetitions ?? 0);
+
+  List<int> get durationValues => durationBySetSeconds != null &&
+          durationBySetSeconds!.length == (sets ?? 0) &&
+          durationBySetSeconds!.every((v) => v > 0)
+      ? durationBySetSeconds!
+      : List<int>.filled(sets ?? 0, secondsPerSet ?? 0);
+
   int get estimatedSeconds => kind == ActivityKind.duration
       ? (durationSeconds ?? minutes * 60)
       : kind == ActivityKind.kilometers
           ? 0 // Ohne Zeitangabe keine Trainingszeit schätzen.
-          : (secondsPerSet == null ? 0 : (sets ?? 0) * secondsPerSet! +
-              ((sets ?? 1) - 1) * (restSeconds ?? 0));
+          : (setUnit == SetUnit.repetitions ? 0
+              : durationValues.fold<int>(0, (sum, seconds) => sum + seconds) +
+                  ((sets ?? 1) - 1) * (restSeconds ?? 0));
 
   Map<String, dynamic> toJson() => {
     'id': id, 'sport': sport, 'date': date.toIso8601String(),
@@ -66,6 +87,8 @@ class SportEntry {
     'note': note, 'workoutName': workoutName,
     'kind': kind.name, 'exercise': exercise, 'sets': sets,
     'repetitions': repetitions, 'secondsPerSet': secondsPerSet,
+    'repetitionsBySet': repetitionsBySet,
+    'durationBySetSeconds': durationBySetSeconds,
     'restSeconds': restSeconds,
   };
 
@@ -86,6 +109,14 @@ class SportEntry {
     sets: (j['sets'] as num?)?.toInt(),
     repetitions: (j['repetitions'] as num?)?.toInt(),
     secondsPerSet: (j['secondsPerSet'] as num?)?.toInt(),
+    repetitionsBySet: j['repetitionsBySet'] is List
+        ? (j['repetitionsBySet'] as List).whereType<num>()
+            .map((v) => v.toInt()).toList()
+        : null,
+    durationBySetSeconds: j['durationBySetSeconds'] is List
+        ? (j['durationBySetSeconds'] as List).whereType<num>()
+            .map((v) => v.toInt()).toList()
+        : null,
     restSeconds: (j['restSeconds'] as num?)?.toInt(),
   );
 }
@@ -194,19 +225,32 @@ class WorkoutExercise {
   final int sets;
   final int reps;
   final int? secondsPerSet;
+  final List<int>? repetitionsBySet;
+  final List<int>? durationBySetSeconds;
   final int? restSeconds;
   final double? distanceKm;
   const WorkoutExercise({required this.name, required this.sets, required this.reps,
-    this.secondsPerSet, this.restSeconds, this.distanceKm});
+    this.secondsPerSet, this.repetitionsBySet, this.durationBySetSeconds,
+    this.restSeconds, this.distanceKm});
   Map<String, dynamic> toJson() => {
     'name': name, 'sets': sets, 'reps': reps,
-    'secondsPerSet': secondsPerSet, 'restSeconds': restSeconds,
-    'distanceKm': distanceKm,
+    'secondsPerSet': secondsPerSet,
+    'repetitionsBySet': repetitionsBySet,
+    'durationBySetSeconds': durationBySetSeconds,
+    'restSeconds': restSeconds, 'distanceKm': distanceKm,
   };
   factory WorkoutExercise.fromJson(Map<String, dynamic> j) => WorkoutExercise(
     name: j['name'] as String, sets: (j['sets'] as num).toInt(),
     reps: (j['reps'] as num).toInt(),
     secondsPerSet: (j['secondsPerSet'] as num?)?.toInt(),
+    repetitionsBySet: j['repetitionsBySet'] is List
+        ? (j['repetitionsBySet'] as List).whereType<num>()
+            .map((v) => v.toInt()).toList()
+        : null,
+    durationBySetSeconds: j['durationBySetSeconds'] is List
+        ? (j['durationBySetSeconds'] as List).whereType<num>()
+            .map((v) => v.toInt()).toList()
+        : null,
     restSeconds: (j['restSeconds'] as num?)?.toInt(),
     distanceKm: (j['distanceKm'] as num?)?.toDouble(),
   );
@@ -241,6 +285,28 @@ class WorkoutTemplate {
 class FitnessStore extends ChangeNotifier {
   // Bestehenden Schlüssel beibehalten, damit Rhythm-Daten beim Update erhalten bleiben.
   static const _key = 'rhythm_fitness_v1';
+  // Android-Homescreen-Widgets bekommen ausschließlich die Challenge-Daten,
+  // nicht den übrigen privaten Fitness-Datensatz.
+  static const MethodChannel _challengeWidgetChannel =
+      MethodChannel('fitter/challenge_widget');
+
+  Future<void> _syncChallengeWidgets() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _challengeWidgetChannel.invokeMethod<void>('setChallenges',
+        challenges.map((challenge) => <String, Object>{
+          'id': challenge.id,
+          'title': challenge.title,
+          'startedAtMs': challenge.startedAt.millisecondsSinceEpoch,
+          'durationMinutes': challenge.durationMinutes,
+        }).toList());
+    } on MissingPluginException {
+      // Unter flutter test oder vor der nativen Installation kein Android-Kanal.
+    } on PlatformException catch (error) {
+      debugPrint('Challenge-Widget konnte nicht aktualisiert werden: $error');
+    }
+  }
+
   final SharedPreferencesAsync _preferences = SharedPreferencesAsync();
   List<SportEntry> activities = [];
   List<WeightEntry> weights = [];
@@ -255,6 +321,8 @@ class FitnessStore extends ChangeNotifier {
   /// Optionale Referenzlinien im Gewichtsdiagramm (kg).
   double? weightStartKg;
   double? weightGoalKg;
+  int? weightAxisMinKg;
+  int? weightAxisMaxKg;
   List<String> progressSectionOrder = [...defaultProgressSectionOrder];
   AppAppearance appearance = AppAppearance.system;
   bool loading = true;
@@ -274,6 +342,13 @@ class FitnessStore extends ChangeNotifier {
         weeklyGoal = ((j['weeklyGoal'] as num?)?.toInt() ?? 3).clamp(1, 7).toInt();
         weightStartKg = (j['weightStartKg'] as num?)?.toDouble();
         weightGoalKg = (j['weightGoalKg'] as num?)?.toDouble();
+        weightAxisMinKg = (j['weightAxisMinKg'] as num?)?.toInt();
+        weightAxisMaxKg = (j['weightAxisMaxKg'] as num?)?.toInt();
+        if (weightAxisMinKg == null || weightAxisMaxKg == null ||
+            weightAxisMinKg! >= weightAxisMaxKg!) {
+          weightAxisMinKg = null;
+          weightAxisMaxKg = null;
+        }
         final savedSections = (j['progressSectionOrder'] as List<dynamic>? ?? [])
             .whereType<String>()
             .where(defaultProgressSectionOrder.contains)
@@ -334,6 +409,8 @@ class FitnessStore extends ChangeNotifier {
     } finally {
       loading = false;
       notifyListeners();
+      // Nach einem Update oder einer Neuinstallation die Widget-Auswahl füllen.
+      _syncChallengeWidgets();
     }
   }
 
@@ -343,6 +420,8 @@ class FitnessStore extends ChangeNotifier {
       'weeklyGoal': weeklyGoal,
       'weightStartKg': weightStartKg,
       'weightGoalKg': weightGoalKg,
+      'weightAxisMinKg': weightAxisMinKg,
+      'weightAxisMaxKg': weightAxisMaxKg,
       'progressSectionOrder': progressSectionOrder,
       'appearance': appearance.name,
       'customSports': customSports,
@@ -434,6 +513,16 @@ class FitnessStore extends ChangeNotifier {
     _commit();
   }
 
+  /// Eine optionale feste Y-Achsen-Spanne. Ohne Werte bleibt sie automatisch.
+  void setWeightAxisRange({int? minKg, int? maxKg}) {
+    if ((minKg == null) != (maxKg == null)) return;
+    if (minKg != null && (minKg < 1 || maxKg! > 1000 || minKg >= maxKg)) return;
+    if (weightAxisMinKg == minKg && weightAxisMaxKg == maxKg) return;
+    weightAxisMinKg = minKg;
+    weightAxisMaxKg = maxKg;
+    _commit();
+  }
+
   void saveWeight(WeightEntry value) {
     weights = [...weights.where((e) => e.id != value.id), value]; _commit();
   }
@@ -450,11 +539,13 @@ class FitnessStore extends ChangeNotifier {
     if (entry.title.trim().isEmpty || entry.durationMinutes <= 0) return;
     challenges = [...challenges.where((e) => e.id != entry.id), entry];
     _commit();
+    _syncChallengeWidgets();
   }
 
   void deleteChallenge(String id) {
     challenges = challenges.where((e) => e.id != id).toList();
     _commit();
+    _syncChallengeWidgets();
   }
 
   void saveWorkout(WorkoutTemplate value) {

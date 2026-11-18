@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'fitness_data.dart';
 import 'fitness_ui.dart';
+import 'chart_calendar_axis.dart';
 
 enum WeightRange { week, month, year }
 
@@ -23,13 +24,16 @@ class WeightChart extends StatelessWidget {
   final WeightRange range;
   final double? startWeightKg;
   final double? goalWeightKg;
+  final int? axisMinKg;
+  final int? axisMaxKg;
   const WeightChart({super.key, required this.entries, required this.range,
-    this.startWeightKg, this.goalWeightKg});
+    this.startWeightKg, this.goalWeightKg,
+    this.axisMinKg, this.axisMaxKg});
 
   @override
   Widget build(BuildContext context) {
-    final end = DateTime.now();
-    final start = dayOnly(end).subtract(Duration(days: range.days - 1));
+    final end = dayOnly(DateTime.now());
+    final start = DateTime(end.year, end.month, end.day - range.days + 1);
     final points = entries.where((e) => !e.date.isBefore(start) &&
         !e.date.isAfter(end)).toList()..sort((a, b) => a.date.compareTo(b.date));
     if (points.isEmpty && startWeightKg == null && goalWeightKg == null) {
@@ -40,7 +44,9 @@ class WeightChart extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return SizedBox(height: 210, width: double.infinity,
       child: CustomPaint(painter: WeightChartPainter(points, start, end,
+        range: range,
         startWeightKg: startWeightKg, goalWeightKg: goalWeightKg,
+        axisMinKg: axisMinKg, axisMaxKg: axisMaxKg,
         startLineColor: isDark ? const Color(0xFFFFBC64) : const Color(0xFFB66B12),
         goalLineColor: isDark ? const Color(0xFF54D7AF) : const Color(0xFF0E9471),
         labelColor: muted, gridColor: border, fillColor: softBlue,
@@ -52,6 +58,9 @@ class WeightChartPainter extends CustomPainter {
   final List<WeightEntry> points;
   final DateTime start;
   final DateTime end;
+  final WeightRange range;
+  final int? axisMinKg;
+  final int? axisMaxKg;
   final Color labelColor;
   final Color gridColor;
   final Color fillColor;
@@ -64,6 +73,7 @@ class WeightChartPainter extends CustomPainter {
     required this.labelColor, required this.gridColor,
     required this.fillColor, required this.dotColor,
     this.startWeightKg, this.goalWeightKg,
+    this.range = WeightRange.month, this.axisMinKg, this.axisMaxKg,
     this.startLineColor = const Color(0xFFB66B12),
     this.goalLineColor = const Color(0xFF0E9471),
   });
@@ -87,21 +97,36 @@ class WeightChartPainter extends CustomPainter {
       if (goalWeightKg != null) goalWeightKg!,
     ];
     if (values.isEmpty) return;
-    final minKg = values.reduce(math.min);
-    final maxKg = values.reduce(math.max);
-    final margin = math.max(0.5, (maxKg - minKg) * .25);
-    // Die Achse verwendet ausschließlich ganze Kilogrammwerte. Die Grenzen
-    // umfassen auch Start- und Ziellinien und lassen etwas Luft nach außen.
-    final paddedMin = minKg - margin;
-    final paddedMax = maxKg + margin;
-    final tickStep = math.max(1, ((paddedMax - paddedMin) / 3).ceil());
-    final bottomTick = (paddedMin / tickStep).floor() * tickStep;
-    final topTick = (paddedMax / tickStep).ceil() * tickStep;
-    final tickCount = (topTick - bottomTick) ~/ tickStep;
-    final lower = bottomTick.toDouble();
-    final upper = topTick.toDouble();
-    final span = upper - lower;
-    final interval = math.max(1, end.millisecondsSinceEpoch - start.millisecondsSinceEpoch);
+    final hasFixedRange = axisMinKg != null && axisMaxKg != null &&
+        axisMinKg! < axisMaxKg!;
+    final double lower;
+    final double upper;
+    final int tickStep;
+    final int bottomTick;
+    final int topTick;
+    if (hasFixedRange) {
+      lower = axisMinKg!.toDouble();
+      upper = axisMaxKg!.toDouble();
+      // Gerundete Beschriftung ohne Änderung der gewählten Diagrammgrenzen.
+      tickStep = math.max(1, ((upper - lower) / 5).round());
+      bottomTick = (lower / tickStep).ceil() * tickStep;
+      topTick = (upper / tickStep).floor() * tickStep;
+    } else {
+      final minKg = values.reduce(math.min);
+      final maxKg = values.reduce(math.max);
+      final margin = math.max(0.5, (maxKg - minKg) * .25);
+      final paddedMin = minKg - margin;
+      final paddedMax = maxKg + margin;
+      tickStep = math.max(1, ((paddedMax - paddedMin) / 3).ceil());
+      bottomTick = (paddedMin / tickStep).floor() * tickStep;
+      topTick = (paddedMax / tickStep).ceil() * tickStep;
+      lower = bottomTick.toDouble();
+      upper = topTick.toDouble();
+    }
+    final span = math.max(0.01, upper - lower);
+    int stamp(DateTime date) => DateTime.utc(
+        date.year, date.month, date.day).millisecondsSinceEpoch;
+    final interval = math.max(1, stamp(end) - stamp(start));
 
     void paintText(String text, Offset position, {TextAlign align = TextAlign.left}) {
       final tp = TextPainter(
@@ -112,13 +137,21 @@ class WeightChartPainter extends CustomPainter {
       tp.paint(canvas, Offset(x, position.dy));
     }
 
-    for (var i = 0; i <= tickCount; i++) {
-      final kg = topTick - i * tickStep;
+    for (var kg = bottomTick; kg <= topTick; kg += tickStep) {
       final y = top + h * (1 - (kg - lower) / span);
       canvas.drawLine(Offset(left, y), Offset(size.width - right, y),
         Paint()..color = gridColor..strokeWidth = 1);
       paintText('$kg', Offset(0, y - 7));
     }
+
+    ChartDateAxis.paint(canvas, size: size, start: start, end: end,
+      mode: switch (range) {
+        WeightRange.week => ChartCalendarAxis.week,
+        WeightRange.month => ChartCalendarAxis.month,
+        WeightRange.year => ChartCalendarAxis.year,
+      },
+      left: left, right: right, top: top, bottom: bottom,
+      textColor: labelColor, gridColor: gridColor);
 
     // Kleine Farblegende oberhalb des Diagramms: die Beschriftungen
     // kollidieren dadurch nicht mit Messpunkten oder nahen Referenzlinien.
@@ -155,12 +188,14 @@ class WeightChartPainter extends CustomPainter {
     }
 
     Offset offset(WeightEntry p) {
-      final ratioX = (p.date.millisecondsSinceEpoch - start.millisecondsSinceEpoch) / interval;
+      final ratioX = (stamp(p.date) - stamp(start)) / interval;
       final ratioY = (p.kg - lower) / span;
       return Offset(left + w * ratioX.clamp(0.0, 1.0), top + h * (1 - ratioY));
     }
 
     final sorted = points.map(offset).toList();
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(left, top, w, h));
     if (sorted.length > 1) {
       final area = Path()..moveTo(sorted.first.dx, top + h)
         ..lineTo(sorted.first.dx, sorted.first.dy);
@@ -176,6 +211,7 @@ class WeightChartPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round
         ..style = PaintingStyle.stroke);
     }
+    // Auch außerhalb der festgelegten Y-Spanne werden keine Kurven gezeichnet.
     // Referenzlinien über der blauen Fläche, aber hinter den Messpunkten.
     if (startWeightKg != null) paintReferenceLine(startWeightKg!, startLineColor);
     if (goalWeightKg != null) paintReferenceLine(goalWeightKg!, goalLineColor);
@@ -183,8 +219,7 @@ class WeightChartPainter extends CustomPainter {
       canvas.drawCircle(p, 4.7, Paint()..color = dotColor);
       canvas.drawCircle(p, 3.5, Paint()..color = accent);
     }
-    paintText(shortDate(start), Offset(left, size.height - 17));
-    paintText(shortDate(end), Offset(size.width - right, size.height - 17), align: TextAlign.right);
+    canvas.restore();
   }
 
   @override
@@ -195,6 +230,9 @@ class WeightChartPainter extends CustomPainter {
       oldDelegate.dotColor != dotColor ||
       oldDelegate.startWeightKg != startWeightKg ||
       oldDelegate.goalWeightKg != goalWeightKg ||
+      oldDelegate.axisMinKg != axisMinKg ||
+      oldDelegate.axisMaxKg != axisMaxKg ||
+      oldDelegate.range != range ||
       oldDelegate.startLineColor != startLineColor ||
       oldDelegate.goalLineColor != goalLineColor;
 }

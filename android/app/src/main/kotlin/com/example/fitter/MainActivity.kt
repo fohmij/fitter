@@ -12,6 +12,27 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Synchronisiert die Challenges für Android-Homescreen-Widgets.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fitter/challenge_widget")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setChallenges" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val list = call.arguments as? List<Map<String, Any?>>
+                        if (list == null) {
+                            result.error("INVALID", "Challenge-Daten fehlen", null)
+                        } else {
+                            try {
+                                FitterChallengeWidgetProvider.storeChallenges(this, list)
+                                result.success(null)
+                            } catch (e: Exception) {
+                                result.error("SYNC_FAILED", e.message, null)
+                            }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fitter/interval_timer")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -38,17 +59,6 @@ class MainActivity : FlutterActivity() {
                             } catch (e: Exception) {
                                 result.error("START_FAILED", e.message, null)
                             }
-                        }
-                    }
-                    "preview" -> {
-                        try {
-                            // Testton nur bei geöffneter App; kein dauerhafter Dienst nötig.
-                            startService(Intent(this, IntervalTimerService::class.java).apply {
-                                action = IntervalTimerService.PREVIEW
-                            })
-                            result.success(null)
-                        } catch (e: Exception) {
-                            result.error("PREVIEW_FAILED", e.message, null)
                         }
                     }
                     "stop" -> {
