@@ -293,7 +293,7 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
         SizedBox(height: 18),
         if (kind == ActivityKind.duration) ...[
           formLabel('Dauer * (hh:mm:ss)'),
-          hmsField(durationField, hint: '00:45:00'),
+          hmsField(durationField, hint: '00:45:00', quickOptions: store.durationQuickOptions),
         ] else if (kind == ActivityKind.kilometers) ...[
           formLabel('Strecke in Kilometern *'),
           TextField(
@@ -384,13 +384,13 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
                 if (setUnit == SetUnit.repetitions)
                   TextField(controller: reps, keyboardType: TextInputType.number,
                     decoration: const InputDecoration(hintText: '5'))
-                else hmsField(interval, hint: '00:02:00'),
+                else hmsField(interval, hint: '00:02:00', quickOptions: store.durationQuickOptions),
               ])),
             ]),
           ],
           const SizedBox(height: 16),
           formLabel('Pause zwischen Sätzen (hh:mm:ss, optional)'),
-          hmsField(rest, hint: '00:01:30'),
+          hmsField(rest, hint: '00:01:30', quickOptions: store.durationQuickOptions),
           SizedBox(height: 9),
           Text(setUnit == SetUnit.repetitions
               ? 'Beispiel: 3 × 5 Klimmzüge · 00:01:30 Pause'
@@ -617,6 +617,14 @@ Future<void> showRecordForm(BuildContext context, FitnessStore store,
           : formatDecimal(existing.value));
   final unit = TextEditingController(text: existing?.unit ?? 'Wdh.');
   var category = existing?.category ?? categories.first;
+  // Optionale Sportart für individuelle Rekord-Symbole, auch bei manuellen
+  // Einträgen. Ein ehemals benutzter, inzwischen deaktivierter Sport bleibt
+  // beim Bearbeiten auswählbar.
+  final sports = [...store.availableSports];
+  var selectedSport = existing?.sport ?? '';
+  if (selectedSport.isNotEmpty && !sports.contains(selectedSport)) {
+    sports.add(selectedSport);
+  }
   var date = existing?.date ?? DateTime.now();
   await showModalBottomSheet<void>(
     context: context, isScrollControlled: true, useSafeArea: true,
@@ -651,10 +659,22 @@ Future<void> showRecordForm(BuildContext context, FitnessStore store,
           },
         ),
         SizedBox(height: 16),
+        formLabel('Sportart (für das Rekord-Symbol)'),
+        DropdownButtonFormField<String>(
+          value: selectedSport,
+          isExpanded: true,
+          items: [
+            const DropdownMenuItem(value: '', child: Text('Ohne Sportart')),
+            for (final sport in sports)
+              DropdownMenuItem(value: sport, child: Text(sport)),
+          ],
+          onChanged: (next) => setSheetState(() => selectedSport = next ?? ''),
+        ),
+        SizedBox(height: 16),
         Row(children: [
           Expanded(flex: 2, child: Column(crossAxisAlignment: CrossAxisAlignment.start,
             children: [formLabel(category == 'Zeit' ? 'Zeit (hh:mm:ss)' : 'Wert'),
-              if (category == 'Zeit') hmsField(value, hint: '00:05:00')
+              if (category == 'Zeit') hmsField(value, hint: '00:05:00', quickOptions: store.durationQuickOptions)
               else TextField(controller: value,
                 keyboardType: TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(hintText: 'z. B. 15'))])),
@@ -684,7 +704,8 @@ Future<void> showRecordForm(BuildContext context, FitnessStore store,
           }
           store.saveRecord(PersonalRecord(
             id: existing?.id ?? newId(), title: title.text.trim(), category: category,
-            value: number, unit: category == 'Zeit' ? 's' : unit.text.trim(), date: date,
+            value: number, unit: category == 'Zeit' ? 's' : unit.text.trim(),
+            date: date, sport: selectedSport.isEmpty ? null : selectedSport,
           ));
           Navigator.of(sheetContext).pop();
         }, child: Text('Rekord speichern')),
@@ -692,7 +713,7 @@ Future<void> showRecordForm(BuildContext context, FitnessStore store,
   );
 }
 
-Future<WorkoutExercise?> showExerciseForm(BuildContext context, {WorkoutExercise? existing}) async {
+Future<WorkoutExercise?> showExerciseForm(BuildContext context, FitnessStore store, {WorkoutExercise? existing}) async {
   final name = TextEditingController(text: existing?.name ?? '');
   final sets = TextEditingController(text: (existing?.sets ?? 3).toString());
   final reps = TextEditingController(text: (existing?.reps ?? 10).toString());
@@ -726,7 +747,7 @@ Future<WorkoutExercise?> showExerciseForm(BuildContext context, {WorkoutExercise
           value: timed, onChanged: (v) => refresh(() => timed = v)),
         if (!differentSets) ...[
           formLabel(timed ? 'Zeit pro Satz (hh:mm:ss)' : 'Wiederholungen pro Satz'),
-          if (timed) hmsField(timeField, hint: '00:02:00')
+          if (timed) hmsField(timeField, hint: '00:02:00', quickOptions: store.durationQuickOptions)
           else TextField(controller: reps, keyboardType: TextInputType.number,
             decoration: const InputDecoration(hintText: '10')),
         ],
@@ -769,7 +790,7 @@ Future<WorkoutExercise?> showExerciseForm(BuildContext context, {WorkoutExercise
         ],
         SizedBox(height: 12),
         formLabel('Pause zwischen Sätzen (hh:mm:ss, optional)'),
-        hmsField(rest, hint: '00:01:30'),
+        hmsField(rest, hint: '00:01:30', quickOptions: store.durationQuickOptions),
       ])),
       actions: [
         TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text('Abbrechen')),
@@ -854,7 +875,7 @@ class _WorkoutEditorPageState extends State<WorkoutEditorPage> {
   void dispose() { _name.dispose(); super.dispose(); }
 
   Future<void> _addExercise({int? index}) async {
-    final result = await showExerciseForm(context,
+    final result = await showExerciseForm(context, widget.store,
       existing: index == null ? null : _exercises[index]);
     if (!mounted || result == null) return;
     setState(() {
@@ -886,15 +907,15 @@ class _WorkoutEditorPageState extends State<WorkoutEditorPage> {
       actions: [TextButton(onPressed: _save, child: Text('Speichern'))]),
     body: ListView(padding: EdgeInsets.fromLTRB(20, 15, 20, 35), children: [
       WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        formLabel('Workout-Name'),
-        TextField(controller: _name,
-          decoration: InputDecoration(hintText: 'z. B. Oberkörper A')),
-        SizedBox(height: 18),
         formLabel('Sportart'),
         DropdownButtonFormField<String>(value: _sport, isExpanded: true,
           items: [...widget.store.availableSports,
             if (!widget.store.availableSports.contains(_sport)) _sport].map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
           onChanged: (value) { if (value != null) setState(() => _sport = value); }),
+        SizedBox(height: 18),
+        formLabel('Workout-Name'),
+        TextField(controller: _name,
+          decoration: InputDecoration(hintText: 'z. B. Oberkörper A')),
       ])),
       SizedBox(height: 25),
       SectionHeading(title: 'Übungen (${_exercises.length})', action: 'Hinzufügen',

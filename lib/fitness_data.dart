@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:async';
+import 'health_connect_sync.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +12,22 @@ String formatDistanceKm(double km) {
       .replaceAll('.', ',');
 }
 
+/// Deutsche Tausendertrennung für tägliche Schrittzahlen.
+String formatSteps(int steps) {
+  final digits = steps.toString();
+  final buffer = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) buffer.write('.');
+    buffer.write(digits[i]);
+  }
+  return buffer.toString();
+}
+
+String healthDayKey(DateTime day) =>
+    '${day.year.toString().padLeft(4, '0')}-'
+    '${day.month.toString().padLeft(2, '0')}-'
+    '${day.day.toString().padLeft(2, '0')}';
+
 String newId() => DateTime.now().microsecondsSinceEpoch.toString();
 DateTime dayOnly(DateTime date) => DateTime(date.year, date.month, date.day);
 bool sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
@@ -20,7 +38,7 @@ const defaultSports = <String>['Fitness', 'Radfahren', 'Schwimmen', 'Laufen'];
 
 /// Stabile IDs, damit sich die Reihenfolge bei späteren Updates übernehmen lässt.
 const defaultProgressSectionOrder = <String>[
-  'rhythm', 'week', 'recent', 'exercises', 'challenges', 'weight', 'records',
+  'rhythm', 'week', 'steps', 'recent', 'exercises', 'challenges', 'weight', 'records',
 ];
 
 enum AppAppearance { system, light, dark }
@@ -168,19 +186,23 @@ class PersonalRecord {
   final String id;
   final String title;
   final String category;
+  /// Sportart für das passende Rekord-Symbol. Bei alten manuellen Rekorden null.
+  final String? sport;
   final double value;
   final String unit;
   final DateTime date;
   const PersonalRecord({required this.id, required this.title, required this.category,
-    required this.value, required this.unit, required this.date});
+    required this.value, required this.unit, required this.date, this.sport});
   Map<String, dynamic> toJson() => {
     'id': id, 'title': title, 'category': category, 'value': value, 'unit': unit,
-    'date': date.toIso8601String(),
+    'date': date.toIso8601String(), 'sport': sport,
   };
   factory PersonalRecord.fromJson(Map<String, dynamic> j) => PersonalRecord(
     id: j['id'] as String, title: j['title'] as String, category: j['category'] as String,
     value: (j['value'] as num).toDouble(), unit: j['unit'] as String,
     date: DateTime.parse(j['date'] as String),
+    sport: j['sport'] is String && (j['sport'] as String).trim().isNotEmpty
+        ? j['sport'] as String : null,
   );
 }
 
@@ -318,6 +340,19 @@ class FitnessStore extends ChangeNotifier {
   // Deaktivierte Standards werden dauerhaft gespeichert und sind wieder hinzufügbar.
   List<String> disabledDefaultSports = [];
   int weeklyGoal = 3;
+  /// Persönliche Schnellauswahl im Zeit-Picker, in Sekunden.
+  /// Bisherige fünf Vorschläge bleiben für bestehende Installationen erhalten.
+  static const List<int> defaultDurationQuickOptions = [30, 60, 90, 300, 900];
+  List<int> durationQuickOptions = [...defaultDurationQuickOptions];
+
+  /// Die Reihenfolge wird bewusst nicht sortiert: sie ist im Menü bearbeitbar.
+  void setDurationQuickOptions(List<int> values) {
+    final valid = values.where((s) => s > 0 && s <= 35999999)
+        .toSet().take(12).toList();
+    if (listEquals(valid, durationQuickOptions)) return;
+    durationQuickOptions = valid;
+    _commit();
+  }
   /// Automatischer Aktivitätseintrag ausschließlich nach vollständig
   /// abgeschlossenem Intervalltraining; standardmäßig deaktiviert.
   bool intervalAutoLogEnabled = false;
@@ -339,6 +374,22 @@ class FitnessStore extends ChangeNotifier {
       weightChartTimeFilter.isEmpty ||
       (entry.timeOfDay != null && weightChartTimeFilter.contains(entry.timeOfDay));
   List<String> progressSectionOrder = [...defaultProgressSectionOrder];
+  /// Ausgeblendete Fortschrittsabschnitte bleiben in ihrer Reihenfolge.
+  Set<String> hiddenProgressSections = <String>{};
+
+  /// Health-Connect-Daten sind lokal gespeichert und unabhängig von
+  /// manuellen Sporteinträgen; Schritte sind ausdrücklich keine Aktivität.
+  bool healthConnectEnabled = false;
+  Map<String, int> healthStepsPerDay = <String, int>{};
+  Set<String> healthExcludedBikeDays = <String>{};
+  DateTime? healthLastSyncAt;
+  bool healthSyncBusy = false;
+  String? healthSyncMessage;
+  final HealthConnectReader _healthReader = HealthConnectReader();
+
+  int? stepsOn(DateTime day) => healthStepsPerDay[healthDayKey(day)];
+  int get stepsToday => stepsOn(DateTime.now()) ?? 0;
+
   AppAppearance appearance = AppAppearance.system;
   bool loading = true;
   String? loadError;
@@ -356,6 +407,12 @@ class FitnessStore extends ChangeNotifier {
       if (raw != null) {
         final j = jsonDecode(raw) as Map<String, dynamic>;
         weeklyGoal = ((j['weeklyGoal'] as num?)?.toInt() ?? 3).clamp(1, 7).toInt();
+        if (j['durationQuickOptions'] is List) {
+          durationQuickOptions = (j['durationQuickOptions'] as List)
+              .whereType<num>().map((v) => v.toInt())
+              .where((s) => s > 0 && s <= 35999999)
+              .toSet().take(12).toList();
+        }
         intervalAutoLogEnabled = j['intervalAutoLogEnabled'] == true;
         intervalAutoLogSport = (j['intervalAutoLogSport'] as String?)?.trim();
         intervalAutoLogExercise = (j['intervalAutoLogExercise'] as String?)
@@ -376,6 +433,18 @@ class FitnessStore extends ChangeNotifier {
           weightAxisMinKg = null;
           weightAxisMaxKg = null;
         }
+        healthConnectEnabled = j['healthConnectEnabled'] == true;
+        healthExcludedBikeDays = (j['healthExcludedBikeDays'] as List? ?? [])
+            .whereType<String>().toSet();
+        healthStepsPerDay = (j['healthStepsPerDay'] is Map)
+            ? (j['healthStepsPerDay'] as Map).map<String, int>((key, value) =>
+                MapEntry(key.toString(), (value as num).toInt()))
+            : <String, int>{};
+        healthLastSyncAt = DateTime.tryParse(
+          j['healthLastSyncAt'] as String? ?? '');
+        hiddenProgressSections = (j['hiddenProgressSections'] as List? ?? [])
+            .whereType<String>()
+            .where(defaultProgressSectionOrder.contains).toSet();
         final savedSections = (j['progressSectionOrder'] as List<dynamic>? ?? [])
             .whereType<String>()
             .where(defaultProgressSectionOrder.contains)
@@ -386,6 +455,13 @@ class FitnessStore extends ChangeNotifier {
           final exerciseIndex = savedSections.indexOf('exercises');
           savedSections.insert(exerciseIndex < 0
               ? savedSections.length : exerciseIndex + 1, 'challenges');
+        }
+        // Den neuen Schritt-Bereich bei bestehenden Nutzern nach 'Deine Woche'
+        // einfügen, ohne die selbst festgelegte Reihenfolge zurückzusetzen.
+        if (savedSections.isNotEmpty && !savedSections.contains('steps')) {
+          final weekIndex = savedSections.indexOf('week');
+          savedSections.insert(weekIndex < 0 ? savedSections.length
+              : weekIndex + 1, 'steps');
         }
         progressSectionOrder = [
           ...savedSections,
@@ -441,6 +517,8 @@ class FitnessStore extends ChangeNotifier {
       // Native Abschlüsse werden auch dann nachgetragen, wenn Flutter während
       // des letzten Intervalls nicht geöffnet war.
       await importCompletedIntervalSessions();
+      // Nur nach einer bereits erteilten Berechtigung, nie ungefragt fragen.
+      if (healthConnectEnabled) unawaited(syncHealthConnect());
     }
   }
 
@@ -448,6 +526,7 @@ class FitnessStore extends ChangeNotifier {
     notifyListeners();
     final payload = jsonEncode({
       'weeklyGoal': weeklyGoal,
+      'durationQuickOptions': durationQuickOptions,
       'intervalAutoLogEnabled': intervalAutoLogEnabled,
       'intervalAutoLogSport': intervalAutoLogSport,
       'intervalAutoLogExercise': intervalAutoLogExercise,
@@ -457,6 +536,11 @@ class FitnessStore extends ChangeNotifier {
       'weightAxisMaxKg': weightAxisMaxKg,
       'weightChartTimeFilter': weightChartTimeFilter.map((time) => time.name).toList(),
       'progressSectionOrder': progressSectionOrder,
+      'hiddenProgressSections': hiddenProgressSections.toList(),
+      'healthConnectEnabled': healthConnectEnabled,
+      'healthStepsPerDay': healthStepsPerDay,
+      'healthExcludedBikeDays': healthExcludedBikeDays.toList(),
+      'healthLastSyncAt': healthLastSyncAt?.toIso8601String(),
       'appearance': appearance.name,
       'customSports': customSports,
       'disabledDefaultSports': disabledDefaultSports,
@@ -612,6 +696,120 @@ class FitnessStore extends ChangeNotifier {
 
   void setWeeklyGoal(int value) { weeklyGoal = value.clamp(1, 7).toInt(); _commit(); }
 
+  void setProgressSectionVisible(String id, {required bool visible}) {
+    if (!defaultProgressSectionOrder.contains(id)) return;
+    if (visible) {
+      hiddenProgressSections.remove(id);
+    } else {
+      hiddenProgressSections.add(id);
+    }
+    _commit();
+  }
+
+  /// Die Berechtigungsabfrage startet ausschließlich auf Knopfdruck.
+  Future<void> connectHealthConnect() async {
+    if (healthSyncBusy) return;
+    healthSyncBusy = true;
+    healthSyncMessage = null;
+    notifyListeners();
+    try {
+      if (!await _healthReader.isAvailable()) {
+        healthSyncMessage = 'Health Connect ist nicht verfügbar. '
+            'Bitte in Android einrichten oder installieren.';
+        return;
+      }
+      if (!await _healthReader.requestAccess()) {
+        healthSyncMessage = 'Zugriff nicht erteilt. Bitte Schritte, '
+            'Trainingseinheiten und Entfernung freigeben.';
+        return;
+      }
+      healthConnectEnabled = true;
+      _commit();
+    } catch (error) {
+      healthSyncMessage = 'Verbindung fehlgeschlagen: $error';
+      return;
+    } finally {
+      healthSyncBusy = false;
+      notifyListeners();
+    }
+    await syncHealthConnect(force: true);
+  }
+
+  void disableHealthConnect() {
+    healthConnectEnabled = false;
+    healthSyncMessage = 'Synchronisierung pausiert. Bereits importierte '
+        'Tageswerte und Radfahrten bleiben erhalten.';
+    _commit();
+  }
+
+  /// Synchronisierung beim Start/Fortsetzen mit 15-Minuten-Abstand.
+  /// Manuell geänderte Aktivitäten werden nicht angefasst.
+  Future<void> syncHealthConnect({bool force = false}) async {
+    if (loading || !healthConnectEnabled || healthSyncBusy || kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) return;
+    if (!force && healthLastSyncAt != null &&
+        DateTime.now().difference(healthLastSyncAt!) <
+            const Duration(minutes: 15)) return;
+    healthSyncBusy = true;
+    healthSyncMessage = 'Health Connect wird synchronisiert …';
+    notifyListeners();
+    try {
+      if (!await _healthReader.isAvailable()) {
+        healthSyncMessage = 'Health Connect ist auf diesem Gerät nicht verfügbar.';
+        return;
+      }
+      if (!await _healthReader.hasAccess()) {
+        healthSyncMessage = 'Zugriff nicht mehr freigegeben. '
+            'Bitte in den Einstellungen erneut verbinden.';
+        return;
+      }
+      final snapshot = await _healthReader.readRecent();
+      final freshSteps = <String, int>{
+        for (final item in snapshot.steps.entries)
+          healthDayKey(item.key): item.value,
+      };
+      healthStepsPerDay = {...healthStepsPerDay, ...freshSteps};
+      // Eine stabile ID pro Tag verhindert Dubletten auch nach Neustarts.
+      // Bestehende manuelle Fahrten bleiben separat erhalten.
+      final updated = <SportEntry>[
+        for (final entry in activities)
+          if (!(entry.id.startsWith('healthconnect_bike_') &&
+              !dayOnly(entry.date).isBefore(snapshot.startDay) &&
+              !dayOnly(entry.date).isAfter(snapshot.endDay)))
+            entry,
+        for (final day in snapshot.cycling.keys)
+          if (snapshot.cycling[day]!.kilometers > 0 &&
+              !healthExcludedBikeDays.contains(healthDayKey(day)))
+            SportEntry(
+              id: 'healthconnect_bike_${healthDayKey(day)}',
+              sport: 'Radfahren',
+              date: DateTime(day.year, day.month, day.day, 12),
+              minutes: (snapshot.cycling[day]!.seconds / 60).ceil(),
+              durationSeconds: snapshot.cycling[day]!.seconds,
+              distanceKm: snapshot.cycling[day]!.kilometers,
+              kind: ActivityKind.kilometers,
+              exercise: 'Radfahren',
+              note: '${snapshot.cycling[day]!.rideCount} Fahrt(en) '
+                  'aus Health Connect zusammengefasst',
+            ),
+      ];
+      activities = updated;
+      healthLastSyncAt = DateTime.now();
+      healthSyncMessage = snapshot.ridesWithoutDistance > 0
+          ? 'Synchronisiert. ${snapshot.ridesWithoutDistance} Radtour(en) '
+            'ohne verfügbare Kilometer wurden übersprungen.'
+          : 'Schritte und Radtouren synchronisiert.';
+      _commit();
+      await _pendingWrite;
+    } catch (error) {
+      healthSyncMessage = 'Health Connect: Synchronisierung fehlgeschlagen: $error';
+      debugPrint(healthSyncMessage);
+    } finally {
+      healthSyncBusy = false;
+      notifyListeners();
+    }
+  }
+
   /// Reihenfolge der kompletten Fortschrittsabschnitte dauerhaft speichern.
   void reorderProgressSections(int oldIndex, int newIndex) {
     if (oldIndex < 0 || oldIndex >= progressSectionOrder.length ||
@@ -628,6 +826,11 @@ class FitnessStore extends ChangeNotifier {
     activities = [...activities.where((e) => e.id != value.id), value]; _commit();
   }
   void deleteActivity(String id) {
+    if (id.startsWith('healthconnect_bike_')) {
+      // Eine bewusst entfernte importierte Aktivität nicht beim nächsten
+      // Öffnen ungefragt wieder anlegen.
+      healthExcludedBikeDays.add(id.substring('healthconnect_bike_'.length));
+    }
     activities = activities.where((e) => e.id != id).toList(); _commit();
   }
   /// Beide Referenzlinien können unabhängig gesetzt oder entfernt werden.
@@ -692,6 +895,99 @@ class FitnessStore extends ChangeNotifier {
     ..sort((a, b) => a.date.compareTo(b.date));
   List<PersonalRecord> get sortedRecords => [...records]
     ..sort((a, b) => b.date.compareTo(a.date));
+
+  /// Bestleistungen werden aus den aktuell gespeicherten Aktivitäten und
+  /// Health-Connect-Tageswerten berechnet. Sie sind keine manuell editierbaren
+  /// Rekorde und werden deshalb nicht zusätzlich in SharedPreferences abgelegt.
+  /// Beim Ändern oder Löschen der Quelle wird die Bestleistung neu ermittelt.
+  List<PersonalRecord> get automaticRecords {
+    final best = <String, PersonalRecord>{};
+
+    void consider({required String key, required String title,
+      required String category, required double value, required String unit,
+      required DateTime date, String? sport, bool lowestWins = false}) {
+      if (!value.isFinite || value <= 0) return;
+      final previous = best[key];
+      if (previous != null) {
+        if (lowestWins ? previous.value < value : previous.value > value) return;
+        // Bei identischer Leistung gilt der zeitlich erste Rekord.
+        if (previous.value == value && !date.isBefore(previous.date)) return;
+      }
+      best[key] = PersonalRecord(
+        id: 'automatic:$key', title: title, category: category,
+        value: value, unit: unit, date: date, sport: sport);
+    }
+
+    for (final activity in activities) {
+      final sport = activity.sport.trim();
+      final exercise = activity.exercise?.trim();
+      final label = exercise == null || exercise.isEmpty ? sport : exercise;
+      // Identisch angezeigte Übungen müssen denselben Rekord-Schlüssel
+      // bekommen, auch wenn sie verschiedenen Sportarten zugeordnet sind.
+      // Sonst entstehen optisch doppelte Rekorde (z. B. Intervallläufe).
+      final keyName = label.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
+      if (activity.kind == ActivityKind.sets) {
+        if (activity.setUnit == SetUnit.repetitions) {
+          for (final repetitions in activity.repetitionValues) {
+            consider(key: 'reps:$keyName', title: 'Meiste Wdh.: $label',
+              category: sport, value: repetitions.toDouble(), unit: 'Wdh.',
+              date: activity.date, sport: sport);
+          }
+        } else {
+          for (final seconds in activity.durationValues) {
+            consider(key: 'interval:$keyName',
+              title: 'Längstes Intervall: $label', category: 'Zeit',
+              value: seconds.toDouble(), unit: 's', date: activity.date,
+              sport: sport);
+          }
+        }
+      }
+
+      if (activity.kind == ActivityKind.kilometers &&
+          activity.distanceKm != null) {
+        final cycling = sport.toLowerCase() == 'radfahren';
+        consider(key: 'distance:$sport',
+          title: cycling ? 'Weiteste Radstrecke' : 'Weiteste Strecke: $sport',
+          category: sport, value: activity.distanceKm!, unit: 'km',
+          date: activity.date, sport: sport);
+      }
+
+      if (activity.kind == ActivityKind.duration &&
+          activity.estimatedSeconds > 0) {
+        consider(key: 'duration:$keyName', title: 'Längste Dauer: $label',
+          category: 'Zeit', value: activity.estimatedSeconds.toDouble(),
+          unit: 's', date: activity.date, sport: sport);
+      }
+    }
+
+    for (final item in healthStepsPerDay.entries) {
+      final day = DateTime.tryParse(item.key);
+      if (day == null) continue;
+      consider(key: 'steps:day', title: 'Meiste Schritte an einem Tag',
+        category: 'Schritte', value: item.value.toDouble(),
+        unit: 'Schritte', date: day, sport: 'Schritte');
+    }
+
+    // Nur tatsächlich gespeicherte Messwerte zählen (keine Start-/Zielwerte
+    // und unabhängig vom Tageszeitfilter des Gewichtsdiagramms).
+    for (final entry in weights) {
+      consider(key: 'weight:max', title: 'Höchstes Gewicht',
+        category: 'Gewicht', value: entry.kg, unit: 'kg',
+        date: entry.date, sport: 'Gewicht');
+      consider(key: 'weight:min', title: 'Niedrigstes Gewicht',
+        category: 'Gewicht', value: entry.kg, unit: 'kg',
+        date: entry.date, sport: 'Gewicht', lowestWins: true);
+    }
+
+    // Neuere gleichwertige Leistungen und die wichtigsten Alltagsrekorde
+    // werden zuerst angezeigt; bei identischen Werten gewinnt das frühere Datum.
+    return best.values.toList()..sort((a, b) {
+      final dateOrder = b.date.compareTo(a.date);
+      if (dateOrder != 0) return dateOrder;
+      return a.title.compareTo(b.title);
+    });
+  }
 
   int get thisWeekSessions {
     final today = dayOnly(DateTime.now());

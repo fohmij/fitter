@@ -79,12 +79,25 @@ String formatSeconds(int secs) => formatCompactTime(secs);
 
 /// In Formularen bleibt das gespeicherte Format hh:mm:ss. Zum Bearbeiten
 /// genügen zwei Zahlenfelder für Minuten und Sekunden (Stunden sind optional).
-Widget hmsField(TextEditingController controller, {String hint = '00:01:30'}) =>
+String quickDurationLabel(int totalSeconds) {
+  if (totalSeconds % 3600 == 0) return '${totalSeconds ~/ 3600} Std.';
+  if (totalSeconds < 60) return '$totalSeconds Sek.';
+  if (totalSeconds % 60 == 0) return '${totalSeconds ~/ 60} Min.';
+  if (totalSeconds < 3600) {
+    return '${totalSeconds ~/ 60}:${(totalSeconds % 60).toString().padLeft(2, '0')} Min.';
+  }
+  return formatHms(totalSeconds);
+}
+
+Widget hmsField(TextEditingController controller, {
+  String hint = '00:01:30',
+  List<int> quickOptions = const [30, 60, 90, 300, 900],
+}) =>
     Builder(builder: (fieldContext) => TextField(
       controller: controller,
       readOnly: true,
       showCursor: false,
-      onTap: () => _openDurationPicker(fieldContext, controller),
+      onTap: () => _openDurationPicker(fieldContext, controller, quickOptions),
       decoration: InputDecoration(
         hintText: hint,
         suffixIcon: const Icon(Icons.timer_outlined),
@@ -97,7 +110,7 @@ Widget hmsField(TextEditingController controller, {String hint = '00:01:30'}) =>
 /// Der Context stammt vom angetippten TextField; das Modal besitzt eigene
 /// TextController und ändert den aufrufenden Wert erst bei "Übernehmen".
 Future<void> _openDurationPicker(
-    BuildContext context, TextEditingController output) async {
+    BuildContext context, TextEditingController output, List<int> quickOptions) async {
   final initial = parseHms(output.text) ?? 0;
   final hours = TextEditingController(text: (initial ~/ 3600).toString());
   final minutes = TextEditingController(text: ((initial % 3600) ~/ 60).toString());
@@ -156,21 +169,21 @@ Future<void> _openDurationPicker(
               label: Text(showHours ? 'Stunden ausblenden' : 'Stunden hinzufügen'),
             ),
             const SizedBox(height: 8),
-            Text('Schnellauswahl', style: Theme.of(sheetContext).textTheme.labelLarge),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, runSpacing: 5, children: [
-              for (final (label, total) in [
-                ('30 Sek.', 30), ('1 Min.', 60), ('1:30 Min.', 90),
-                ('5 Min.', 300), ('15 Min.', 900),
-              ])
-                ActionChip(label: Text(label), onPressed: () => update(() {
-                  hours.text = '0';
-                  minutes.text = (total ~/ 60).toString();
-                  seconds.text = (total % 60).toString();
-                  showHours = false;
-                  error = null;
-                })),
-            ]),
+            if (quickOptions.isNotEmpty) ...[
+              Text('Schnellauswahl', style: Theme.of(sheetContext).textTheme.labelLarge),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 5, children: [
+                for (final total in quickOptions)
+                  ActionChip(label: Text(quickDurationLabel(total)),
+                    onPressed: () => update(() {
+                      hours.text = (total ~/ 3600).toString();
+                      minutes.text = ((total % 3600) ~/ 60).toString();
+                      seconds.text = (total % 60).toString();
+                      showHours = total >= 3600;
+                      error = null;
+                    })),
+              ]),
+            ],
             if (error != null) ...[
               const SizedBox(height: 10),
               Text(error!, style: TextStyle(

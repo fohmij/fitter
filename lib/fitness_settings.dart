@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'fitness_data.dart';
 import 'exercise_chart.dart';
 import 'fitness_ui.dart';
+import 'fitness_time.dart';
 
 class SettingsPage extends StatefulWidget {
   final FitnessStore store;
@@ -96,6 +97,189 @@ class _SettingsPageState extends State<SettingsPage> {
     ]);
   }
 
+  Future<void> _editQuickTime({int? index}) async {
+    final store = widget.store;
+    final oldValue = index == null ? null : store.durationQuickOptions[index];
+    final controller = TextEditingController(
+        text: oldValue == null ? '' : formatHms(oldValue));
+    final entered = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => RouteControllers(
+        controllers: [controller],
+        child: AlertDialog(
+          title: Text(index == null ? 'Schnellzeit hinzufügen' : 'Schnellzeit ändern'),
+          content: Column(mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Zeit in Stunden, Minuten und Sekunden auswählen.'),
+            const SizedBox(height: 16),
+            hmsField(controller, quickOptions: store.durationQuickOptions),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Abbrechen')),
+            FilledButton(onPressed: () {
+              final seconds = parseHms(controller.text);
+              if (seconds == null || seconds <= 0 || seconds > 35999999) {
+                ScaffoldMessenger.of(dialogContext).showSnackBar(const SnackBar(
+                  content: Text('Bitte eine Zeit größer als null wählen.')));
+                return;
+              }
+              Navigator.pop(dialogContext, seconds);
+            }, child: const Text('Speichern')),
+          ],
+        ),
+      ),
+    );
+    if (entered == null || !mounted) return;
+    final next = [...store.durationQuickOptions];
+    if (next.contains(entered) && (index == null || next[index] != entered)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Diese Zeit ist bereits in der Schnellauswahl.')));
+      return;
+    }
+    if (index == null) {
+      if (next.length >= 12) return;
+      next.add(entered);
+    } else {
+      next[index] = entered;
+    }
+    store.setDurationQuickOptions(next);
+  }
+
+  Widget _quickTimesSettings() {
+    final store = widget.store;
+    final times = store.durationQuickOptions;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Zeiteingabe', style: TextStyle(
+        fontWeight: FontWeight.w800, fontSize: 19)),
+      const SizedBox(height: 12),
+      WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+        Row(children: [
+          const Expanded(child: Text('Schnellauswahl', style: TextStyle(
+            fontWeight: FontWeight.w700, fontSize: 15))),
+          TextButton.icon(
+            onPressed: times.length >= 12 ? null : () => _editQuickTime(),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Hinzufügen'),
+          ),
+        ]),
+        const SizedBox(height: 5),
+        Text('Diese Vorschläge erscheinen bei der Zeiteingabe für '
+            'Aktivitäten, Übungen und den Intervalltimer. '
+            'Bis zu 12 Zeiten möglich.',
+          style: TextStyle(color: muted, fontSize: 12, height: 1.4)),
+        const SizedBox(height: 10),
+        if (times.isEmpty)
+          Padding(padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text('Keine Schnellzeiten eingestellt.',
+              style: TextStyle(color: muted)))
+        else
+          for (var i = 0; i < times.length; i++) ...[
+            Row(children: [
+              Expanded(child: Text(quickDurationLabel(times[i]),
+                style: const TextStyle(fontWeight: FontWeight.w600))),
+              IconButton(
+                tooltip: 'Nach oben',
+                onPressed: i == 0 ? null : () {
+                  final changed = [...times];
+                  final temp = changed[i - 1];
+                  changed[i - 1] = changed[i];
+                  changed[i] = temp;
+                  store.setDurationQuickOptions(changed);
+                }, icon: const Icon(Icons.arrow_upward_rounded, size: 19)),
+              IconButton(
+                tooltip: 'Nach unten',
+                onPressed: i == times.length - 1 ? null : () {
+                  final changed = [...times];
+                  final temp = changed[i + 1];
+                  changed[i + 1] = changed[i];
+                  changed[i] = temp;
+                  store.setDurationQuickOptions(changed);
+                }, icon: const Icon(Icons.arrow_downward_rounded, size: 19)),
+              IconButton(
+                tooltip: 'Bearbeiten',
+                onPressed: () => _editQuickTime(index: i),
+                icon: const Icon(Icons.edit_outlined, size: 19)),
+              IconButton(
+                tooltip: 'Entfernen',
+                onPressed: () {
+                  final changed = [...times]..removeAt(i);
+                  store.setDurationQuickOptions(changed);
+                }, icon: const Icon(Icons.close_rounded, size: 19)),
+            ]),
+            if (i < times.length - 1) const Divider(height: 12),
+          ],
+        const SizedBox(height: 8),
+        Align(alignment: Alignment.centerLeft, child: TextButton(
+          onPressed: () => store.setDurationQuickOptions(
+              [...FitnessStore.defaultDurationQuickOptions]),
+          child: const Text('Standardwerte wiederherstellen'),
+        )),
+      ])),
+    ]);
+  }
+
+  Widget _healthConnectSettings() {
+    final store = widget.store;
+    final syncDate = store.healthLastSyncAt;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Health Connect', style: TextStyle(
+        fontWeight: FontWeight.w800, fontSize: 19)),
+      const SizedBox(height: 12),
+      WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+        Text('Schritte & Radfahren', style: TextStyle(
+          fontWeight: FontWeight.w700, fontSize: 15)),
+        const SizedBox(height: 7),
+        Text('Tägliche Schritte werden im Fortschritt und bei Tracken '
+            'angezeigt – nicht als Aktivitäten. Mehrere Radtouren '
+            'am gleichen Tag werden zu einer Radfahren-Aktivität addiert. '
+            'Es werden nur Daten gelesen, nichts an Health Connect gesendet. '
+            'Android kann für Trainingsstrecken zusätzlich nach einer '
+            'Standortfreigabe fragen; Fitter zeichnet keine GPS-Route auf.',
+          style: TextStyle(color: muted, fontSize: 12, height: 1.4)),
+        const SizedBox(height: 13),
+        if (syncDate != null) Text('Zuletzt synchronisiert: '
+            '${fullDate(syncDate)}',
+          style: TextStyle(color: muted, fontSize: 12)),
+        if (store.healthSyncMessage != null) ...[
+          const SizedBox(height: 8),
+          Text(store.healthSyncMessage!,
+            style: TextStyle(color: muted, fontSize: 12)),
+        ],
+        if (store.healthSyncBusy) ...[
+          const SizedBox(height: 9),
+          const LinearProgressIndicator(minHeight: 2),
+        ],
+        const SizedBox(height: 14),
+        if (!store.healthConnectEnabled)
+          SizedBox(width: double.infinity, child: FilledButton.icon(
+            onPressed: store.healthSyncBusy ? null : () =>
+                store.connectHealthConnect(),
+            icon: const Icon(Icons.link_rounded),
+            label: const Text('Mit Health Connect verbinden'),
+          ))
+        else ...[
+          SizedBox(width: double.infinity, child: FilledButton.icon(
+            onPressed: store.healthSyncBusy ? null : () =>
+                store.syncHealthConnect(force: true),
+            icon: const Icon(Icons.sync_rounded),
+            label: const Text('Jetzt synchronisieren'),
+          )),
+          Align(alignment: Alignment.centerLeft, child: TextButton(
+            onPressed: store.healthSyncBusy ? null : store.disableHealthConnect,
+            child: const Text('Synchronisierung deaktivieren'),
+          )),
+        ],
+        Text('Es werden die letzten 30 Tage eingelesen. Für ältere '
+            'Daten ist eine zusätzliche Health-Connect-Freigabe nötig. '
+            'Bereits importierte Daten bleiben beim Deaktivieren erhalten.',
+          style: TextStyle(color: muted, fontSize: 11, height: 1.4)),
+      ])),
+    ]);
+  }
+
   Future<void> _addSport(BuildContext context) async {
     final store = widget.store;
     final controller = TextEditingController();
@@ -168,6 +352,10 @@ class _SettingsPageState extends State<SettingsPage> {
             _timerSettings(),
             const SizedBox(height: 27),
           ],
+          _quickTimesSettings(),
+          const SizedBox(height: 27),
+          _healthConnectSettings(),
+          const SizedBox(height: 27),
           Row(children: [
             Expanded(child: Text('Sportarten',
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),

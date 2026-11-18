@@ -33,6 +33,8 @@ class _FitnessAppState extends State<FitnessApp> with WidgetsBindingObserver {
     _completionPoller = Timer.periodic(const Duration(seconds: 10), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         unawaited(widget.store.importCompletedIntervalSessions());
+        // Die Leseschnittstelle selbst begrenzt die Abfrage auf alle 15 Min.
+        unawaited(widget.store.syncHealthConnect());
       }
     });
   }
@@ -41,6 +43,7 @@ class _FitnessAppState extends State<FitnessApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(widget.store.importCompletedIntervalSessions());
+      unawaited(widget.store.syncHealthConnect());
     }
   }
 

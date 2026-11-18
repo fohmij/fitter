@@ -76,6 +76,29 @@ class _FitnessShellState extends State<FitnessShell> {
       builder: (_) => WorkoutEditorPage(store: widget.store, existing: workout)));
   }
 
+  /// Der Timer bleibt als Bottom-Sheet verfügbar und wird jetzt über den
+  /// Floating Action Button des Workouts-Tabs geöffnet.
+  void _openIntervalTimer() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => FractionallySizedBox(
+        heightFactor: 0.85,
+        child: IntervalTimerPage(
+          store: widget.store,
+          onOpenSettings: () {
+            Navigator.of(sheetContext).pop();
+            Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => SettingsPage(
+                store: widget.store, focusTimerSettings: true)));
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.store,
@@ -161,12 +184,14 @@ class _FitnessShellState extends State<FitnessShell> {
                 style: TextStyle(fontWeight: FontWeight.w800)),
             )
           : _tab == 2 ? FloatingActionButton.extended(
-              onPressed: () => _openWorkoutEditor(),
+              key: const Key('workout-timer-fab'),
+              tooltip: 'Intervalltimer öffnen',
+              onPressed: _openIntervalTimer,
               backgroundColor: accent,
               foregroundColor: Colors.white,
               elevation: 2,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Workout erstellen',
+              icon: const Icon(Icons.timer_outlined),
+              label: const Text('Timer',
                 style: TextStyle(fontWeight: FontWeight.w800)),
             ) : null,
         bottomNavigationBar: NavigationBar(
@@ -482,8 +507,11 @@ class ActivityRow extends StatelessWidget {
           if (value == 'delete') confirmDelete(context, () => store.deleteActivity(entry.id));
         },
         itemBuilder: (_) => [
-          PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
-          PopupMenuItem(value: 'delete', child: Text('Löschen')),
+          if (!entry.id.startsWith('healthconnect_bike_'))
+            PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
+          PopupMenuItem(value: 'delete', child: Text(
+            entry.id.startsWith('healthconnect_bike_')
+                ? 'Löschen und nicht erneut importieren' : 'Löschen')),
         ]),
     ]),
     );
@@ -1016,7 +1044,7 @@ class _CalendarPageState extends State<CalendarPage> {
             ]),
           ])),
         const SizedBox(height: 19),
-        SectionHeading(title: fullDate(widget.selectedDate), action: 'Eintragen',
+        SectionHeading(title: '${fullDate(widget.selectedDate)}${widget.store.stepsOn(widget.selectedDate) == null ? '' : ' · ${formatSteps(widget.store.stepsOn(widget.selectedDate)!)} Schritte'}', action: 'Eintragen',
           onAction: () async {
             final saved = await showSportForm(context, widget.store,
                 initialDate: widget.selectedDate);
@@ -1086,7 +1114,7 @@ class TimelineDaySection extends StatelessWidget {
                     fontSize: inBanner ? 22 : 17,
                     fontWeight: FontWeight.w900, letterSpacing: -.5)),
                 const SizedBox(height: 3),
-                Text(fullDate(day),
+                Text('${fullDate(day)}${store.stepsOn(day) == null ? '' : ' · ${formatSteps(store.stepsOn(day)!)} Schritte'}',
                   style: TextStyle(color: secondary,
                     fontSize: inBanner ? 13 : 12,
                     fontWeight: inBanner ? FontWeight.w700 : FontWeight.w400)),
@@ -1150,34 +1178,10 @@ class WorkoutsPage extends StatelessWidget {
   Widget build(BuildContext context) => AppScrollPage(children: [
     PageIntro(title: 'Deine Workouts',
       subtitle: 'Baue Routinen, speichere Übungen und protokolliere sie mit einem Tap.'),
-    WhiteCard(child: ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(Icons.timer_outlined, color: accent),
-      title: Text('Timer', style: TextStyle(fontWeight: FontWeight.w800)),
-      trailing: Icon(Icons.keyboard_arrow_up_rounded),
-      onTap: () => showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        showDragHandle: true,
-        builder: (_) => FractionallySizedBox(
-          heightFactor: 0.85,
-          child: IntervalTimerPage(store: store, onOpenSettings: () {
-            Navigator.of(context).pop();
-            Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => SettingsPage(
-                store: store, focusTimerSettings: true)));
-          }),
-        ),
-      ),
-    )),
-    SizedBox(height: 20),
-    SectionHeading(title: 'Vorlagen (${store.workouts.length})',
-      action: 'Neu erstellen', onAction: onCreate),
+    SectionHeading(title: 'Vorlagen (${store.workouts.length})'),
     if (store.workouts.isEmpty)
       EmptyHint(icon: Icons.fitness_center_outlined, title: 'Noch keine Workouts',
-        subtitle: 'Erstelle deine erste Vorlage mit Übungen, Sätzen und Wiederholungen.',
-        action: 'Workout erstellen', onAction: onCreate)
+        subtitle: 'Erstelle deine erste Vorlage mit Übungen, Sätzen und Wiederholungen.')
     else
       for (final workout in store.workouts) ...[
         WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1234,6 +1238,27 @@ class WorkoutsPage extends StatelessWidget {
         ])),
         SizedBox(height: 13),
       ],
+    const SizedBox(height: 16),
+    const SectionHeading(title: 'Neues Workout'),
+    WhiteCard(child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Stelle dir eine neue Vorlage aus Übungen und Sätzen zusammen.',
+          style: TextStyle(color: muted, fontSize: 13)),
+        const SizedBox(height: 14),
+        SizedBox(width: double.infinity, child: FilledButton.icon(
+          onPressed: onCreate,
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Workout erstellen'),
+          style: FilledButton.styleFrom(
+            backgroundColor: accent,
+            foregroundColor: Colors.white,
+            minimumSize: const Size.fromHeight(46),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(13))),
+        )),
+      ],
+    )),
   ]);
 }
 
@@ -1255,6 +1280,10 @@ class _ProgressPageState extends State<ProgressPage> {
   double _weightSwipeDistance = 0;
   ExerciseRange _exerciseRange = ExerciseRange.month;
   ExerciseValueMode _exerciseValueMode = ExerciseValueMode.best;
+  bool _exerciseBackVisible = false;
+  // Wie beim Gewichtsverlauf folgt das Symbol erst nach der Drehung.
+  bool _exerciseIconBackVisible = false;
+  double _exerciseSwipeDistance = 0;
   String? _selectedSport;
   String? _selectedExercise;
 
@@ -1269,7 +1298,7 @@ class _ProgressPageState extends State<ProgressPage> {
         ? null : latest.kg - first.kg;
     // Auch bei größerer Systemschrift bleibt Platz für Diagramm und Historie.
     final height = MediaQuery.textScalerOf(context)
-        .scale(420.0).clamp(420.0, 760.0).toDouble();
+        .scale(395.0).clamp(395.0, 760.0).toDouble();
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onHorizontalDragStart: (_) => _weightSwipeDistance = 0,
@@ -1329,6 +1358,303 @@ class _ProgressPageState extends State<ProgressPage> {
     color: accent,
     onPressed: _toggleWeightCard,
   );
+
+  /// Dieselben Aktivitäten wie in der Übungsauswahl, unabhängig vom
+  /// Diagrammzeitraum. Die Historie darf auch ältere Sätze enthalten.
+  List<SportEntry> _exerciseHistoryEntries(String sport, String exercise) {
+    final result = widget.store.activities.where((entry) =>
+      entry.kind == ActivityKind.sets &&
+      entry.sport.trim().toLowerCase() == sport.trim().toLowerCase() &&
+      entry.exercise?.trim().toLowerCase() == exercise.trim().toLowerCase()
+    ).toList();
+    result.sort((a, b) {
+      final byDate = b.date.compareTo(a.date);
+      return byDate != 0 ? byDate : b.id.compareTo(a.id);
+    });
+    return result;
+  }
+
+  void _toggleExerciseCard() =>
+      setState(() => _exerciseBackVisible = !_exerciseBackVisible);
+
+  Widget _flipExerciseButton() => IconButton(
+    tooltip: _exerciseIconBackVisible
+        ? 'Leistungsdiagramm anzeigen' : 'Letzte fünf Übungseinträge anzeigen',
+    icon: Icon(_exerciseIconBackVisible
+        ? Icons.show_chart_rounded : Icons.list_rounded),
+    color: accent,
+    onPressed: _toggleExerciseCard,
+  );
+
+  void _showExerciseHistory(String sport, String exercise) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: cardColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (_) => DraggableScrollableSheet(
+        initialChildSize: .85,
+        minChildSize: .38,
+        maxChildSize: .97,
+        expand: false,
+        builder: (sheetContext, scrollController) => AnimatedBuilder(
+          animation: widget.store,
+          builder: (sheetContext, _) {
+            final entries = _exerciseHistoryEntries(sport, exercise);
+            return ListView.builder(
+              controller: scrollController,
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              itemCount: entries.length + 1,
+              itemBuilder: (itemContext, index) {
+                if (index == 0) {
+                  return Column(crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Alle Übungseinträge', style: TextStyle(
+                      fontSize: 23, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 5),
+                    Text('$sport → $exercise',
+                      style: TextStyle(fontSize: 14, color: muted)),
+                    const SizedBox(height: 5),
+                    Text('${entries.length} ${entries.length == 1 ? 'Eintrag' : 'Einträge'}',
+                      style: TextStyle(fontSize: 12, color: muted)),
+                    if (entries.isEmpty) ...[
+                      const SizedBox(height: 28),
+                      Text('Für diese Übung gibt es noch keine Einträge.',
+                        style: TextStyle(color: muted)),
+                    ],
+                  ],
+                );
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 9),
+                  child: WhiteCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                    child: ActivityRow(entry: entries[index - 1],
+                      store: widget.store)),
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _exerciseCardBack(String sport, String exercise) {
+    final recent = _exerciseHistoryEntries(sport, exercise).take(5).toList();
+    return WhiteCard(child: Column(children: [
+      Row(children: [
+        const Expanded(child: Text('Letzte 5 Einträge', style: TextStyle(
+          fontSize: 17, fontWeight: FontWeight.w800))),
+        _flipExerciseButton(),
+      ]),
+      Align(alignment: Alignment.centerLeft,
+        child: Text('$sport → $exercise', maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12, color: muted))),
+      const SizedBox(height: 8),
+      Expanded(child: recent.isEmpty
+        ? Center(child: Text('Noch keine Einträge für diese Übung.',
+            textAlign: TextAlign.center, style: TextStyle(color: muted)))
+        : ListView.separated(
+            padding: EdgeInsets.zero,
+            itemCount: recent.length,
+            itemBuilder: (context, index) => ActivityRow(
+              entry: recent[index], store: widget.store),
+            separatorBuilder: (_, __) => const Divider(height: 1),
+          )),
+      const SizedBox(height: 8),
+      SizedBox(width: double.infinity, child: OutlinedButton.icon(
+        onPressed: () => _showExerciseHistory(sport, exercise),
+        icon: const Icon(Icons.history_rounded, size: 19),
+        label: const Text('Alle Daten'),
+      )),
+    ]));
+  }
+
+  /// Wie bei der Gewichtskarte: per Listen-Symbol oder horizontaler Wischgeste
+  /// zwischen Diagramm und den letzten fünf Übungseinträgen umblättern.
+  Widget _buildExerciseCard(
+    List<({String sport, String exercise})> combinations,
+    ({String sport, String exercise})? selectedCombination,
+    ExerciseMetric exerciseMetric,
+    List<ExerciseProgressPoint> exercisePoints,
+  ) {
+    final sport = selectedCombination?.sport;
+    final exercise = selectedCombination?.exercise;
+    final front = WhiteCard(
+      padding: const EdgeInsets.fromLTRB(18, 28, 18, 10),
+      child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (combinations.isEmpty)
+          Text('Noch keine Übung vorhanden. Lege zuerst eine Satzübung an.',
+            style: TextStyle(color: muted))
+        else ...[
+          Row(children: [
+          Expanded(child: DropdownButtonFormField<({String sport, String exercise})>(
+            key: ValueKey('progress-combination-${selectedCombination?.sport}-${selectedCombination?.exercise}'),
+            value: selectedCombination,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Sportart → Übung',
+              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12)),
+            items: combinations.map((item) =>
+              DropdownMenuItem<({String sport, String exercise})>(
+                value: item,
+                child: Text('${item.sport} → ${item.exercise}',
+                  overflow: TextOverflow.ellipsis),
+              )).toList(),
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() {
+                _selectedSport = value.sport;
+                _selectedExercise = value.exercise;
+              });
+            },
+          )),
+          if (combinations.isNotEmpty) _flipExerciseButton(),
+          ]),
+          const SizedBox(height: 10),
+          // Gleiche Darstellung wie die Zeitraum-Auswahl im Gewichtsverlauf:
+          // zwei kompakte Schaltflächen mit dunkler Schrift auf hellblauem Grund.
+          Row(children: [
+            Expanded(flex: 2, child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _exerciseRange =
+                  _exerciseRange == ExerciseRange.month
+                      ? ExerciseRange.year : ExerciseRange.month),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: softBlue,
+                  borderRadius: BorderRadius.circular(12)),
+                child: Text(_exerciseRange.label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12,
+                    fontWeight: FontWeight.w700, color: ink)),
+              ),
+            )),
+            const SizedBox(width: 3),
+            Expanded(flex: 3, child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _exerciseValueMode =
+                  switch (_exerciseValueMode) {
+                    ExerciseValueMode.best => ExerciseValueMode.average,
+                    ExerciseValueMode.average => ExerciseValueMode.sum,
+                    ExerciseValueMode.sum => ExerciseValueMode.best,
+                  }),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: softBlue,
+                  borderRadius: BorderRadius.circular(12)),
+                child: Text(switch (_exerciseValueMode) {
+                    ExerciseValueMode.best => exerciseMetric == ExerciseMetric.duration
+                        ? 'Längste Zeit' : 'Meiste Wdh.',
+                    ExerciseValueMode.average => exerciseMetric == ExerciseMetric.duration
+                        ? 'Ø Zeit' : 'Ø Wdh.',
+                    ExerciseValueMode.sum => exerciseMetric == ExerciseMetric.duration
+                        ? 'Summe Zeit' : 'Summe Wdh.',
+                  },
+                  textAlign: TextAlign.center,
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12,
+                    fontWeight: FontWeight.w700, color: ink)),
+              ),
+            )),
+          ]),
+          const SizedBox(height: 10),
+          if (exercise == null)
+            SizedBox(height: 150, child: Center(child: Text(
+              'Noch keine Übung eingetragen.',
+              style: TextStyle(color: muted), textAlign: TextAlign.center)))
+          else ...[
+            ExerciseChart(points: exercisePoints, range: _exerciseRange,
+              metric: exerciseMetric),
+            const SizedBox(height: 8),
+            Row(children: [
+              Container(width: 18, height: 3, decoration: BoxDecoration(
+                color: accent, borderRadius: BorderRadius.circular(2))),
+              const SizedBox(width: 8),
+              Expanded(child: Text(switch (_exerciseValueMode) {
+                  ExerciseValueMode.best => exerciseMetric == ExerciseMetric.duration
+                      ? 'Längste Satzdauer je Training'
+                      : 'Meiste Wiederholungen in einem Satz je Training',
+                  ExerciseValueMode.average => exerciseMetric == ExerciseMetric.duration
+                      ? 'Durchschnittliche Satzdauer je Training'
+                      : 'Durchschnittliche Wiederholungen je Satz',
+                  ExerciseValueMode.sum => exerciseMetric == ExerciseMetric.duration
+                      ? 'Gesamtdauer aller Sätze je Training'
+                      : 'Summe aller Wiederholungen je Training',
+                }, style: TextStyle(color: muted, fontSize: 12))),
+            ]),
+            if (exercisePoints.isNotEmpty) ...[
+              const SizedBox(height: 9),
+              Text(
+                'Zuletzt: ${exerciseMetric == ExerciseMetric.duration ? formatSeconds(exercisePoints.last.value.round()) : '${formatDecimal(exercisePoints.last.value)} Wdh.'} · '
+                '${exercisePoints.last.sets} Sätze · '
+                '${fullDate(exercisePoints.last.date)}',
+                style: TextStyle(color: muted, fontSize: 12),
+              ),
+            ],
+          ],
+        ],
+      ],
+    ));
+    if (sport == null || exercise == null) return front;
+    final height = MediaQuery.textScalerOf(context)
+        .scale(430.0).clamp(430.0, 900.0).toDouble();
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: (_) => _exerciseSwipeDistance = 0,
+      onHorizontalDragUpdate: (details) =>
+          _exerciseSwipeDistance += details.primaryDelta ?? 0,
+      onHorizontalDragEnd: (details) {
+        final distance = _exerciseSwipeDistance.abs();
+        _exerciseSwipeDistance = 0;
+        if (distance >= 45 ||
+            (details.primaryVelocity?.abs() ?? 0) >= 550) {
+          _toggleExerciseCard();
+        }
+      },
+      onHorizontalDragCancel: () => _exerciseSwipeDistance = 0,
+      child: SizedBox(
+        height: height,
+        width: double.infinity,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(
+            begin: 0.0, end: _exerciseBackVisible ? 1.0 : 0.0),
+          duration: const Duration(milliseconds: 430),
+          curve: Curves.easeInOutCubic,
+          onEnd: () {
+            if (mounted && _exerciseIconBackVisible != _exerciseBackVisible) {
+              setState(() => _exerciseIconBackVisible = _exerciseBackVisible);
+            }
+          },
+          builder: (context, progress, _) {
+            final showBack = progress >= .5;
+            return Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, 0.001)
+                ..rotateY(progress * math.pi),
+              child: Transform(
+                alignment: Alignment.center,
+                transform: Matrix4.identity()
+                  ..rotateY(showBack ? math.pi : 0),
+                child: showBack
+                  ? _exerciseCardBack(sport, exercise)
+                  : front,
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 
   /// Die Daten werden erst geändert, wenn das Bottom Sheet komplett aus dem
   /// Navigator entfernt ist. Dadurch wird die Fortschrittsseite nicht während
@@ -1539,10 +1865,85 @@ class _ProgressPageState extends State<ProgressPage> {
     );
   }
 
+  Widget _buildStepsCard() {
+    final store = widget.store;
+    final today = dayOnly(DateTime.now());
+    final lastDays = <DateTime>[
+      for (var i = 6; i >= 0; i--)
+        DateTime(today.year, today.month, today.day - i),
+    ];
+    final highest = lastDays.map((day) => store.stepsOn(day) ?? 0)
+        .fold<int>(1, (maximum, value) => math.max(maximum, value));
+    final weekSum = lastDays.fold<int>(0,
+      (sum, day) => sum + (store.stepsOn(day) ?? 0));
+    return WhiteCard(child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Icon(Icons.directions_walk_rounded, color: ink, size: 25),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(store.healthStepsPerDay.isEmpty && !store.healthConnectEnabled
+                ? 'Noch nicht verbunden' : 'Heute',
+              style: TextStyle(color: muted, fontSize: 12)),
+            Text(store.stepsOn(today) == null ? '–' : formatSteps(store.stepsToday),
+              style: TextStyle(fontSize: 29, fontWeight: FontWeight.w900,
+                color: ink)),
+          ])),
+        Text('Schritte', style: TextStyle(color: muted, fontSize: 12)),
+      ]),
+      const SizedBox(height: 15),
+      Text('Letzte 7 Tage · ${formatSteps(weekSum)} Schritte',
+        style: TextStyle(fontWeight: FontWeight.w700, color: ink,
+          fontSize: 13)),
+      const SizedBox(height: 15),
+      for (final day in lastDays) ...[
+        Row(children: [
+          SizedBox(width: 29, child: Text(weekdays[day.weekday - 1],
+            style: TextStyle(color: muted, fontSize: 12))),
+          Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: (store.stepsOn(day) ?? 0) / highest,
+              minHeight: 8,
+              backgroundColor: border,
+              valueColor: AlwaysStoppedAnimation<Color>(
+                sameDay(day, today) ? ink : muted.withValues(alpha: .55)),
+            ))),
+          const SizedBox(width: 12),
+          SizedBox(width: 64, child: Text(store.stepsOn(day) == null
+              ? '–' : formatSteps(store.stepsOn(day)!),
+            textAlign: TextAlign.right,
+            style: TextStyle(color: ink, fontSize: 12,
+              fontWeight: FontWeight.w600))),
+        ]),
+        if (day != lastDays.last) const SizedBox(height: 9),
+      ],
+      if (store.healthStepsPerDay.isEmpty) ...[
+        const SizedBox(height: 13),
+        Text('Schritte werden aus Health Connect übernommen und '
+            'nicht als Aktivitäten gezählt.',
+          style: TextStyle(color: muted, fontSize: 12)),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.settings_outlined, size: 17),
+          label: const Text('Health Connect einrichten'),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) =>
+              SettingsPage(store: store))),
+        ),
+      ],
+      if (store.healthSyncBusy) ...[
+        const SizedBox(height: 12),
+        const LinearProgressIndicator(minHeight: 2),
+      ],
+    ]));
+  }
+
   Widget _buildReorderView() {
     const labels = <String, String>{
       'rhythm': 'Dein Rhythmus',
       'week': 'Deine Woche',
+      'steps': 'Schritte',
       'recent': 'Zuletzt gemacht',
       'exercises': 'Leistungsentwicklung',
       'challenges': 'Challenge-Timer',
@@ -1552,6 +1953,7 @@ class _ProgressPageState extends State<ProgressPage> {
     const icons = <String, IconData>{
       'rhythm': Icons.local_fire_department_outlined,
       'week': Icons.calendar_view_week_outlined,
+      'steps': Icons.directions_walk_rounded,
       'recent': Icons.history_rounded,
       'exercises': Icons.fitness_center_outlined,
       'challenges': Icons.flag_outlined,
@@ -1570,7 +1972,7 @@ class _ProgressPageState extends State<ProgressPage> {
             const Text('Abschnitte anordnen', style: TextStyle(
               fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: -1)),
             const SizedBox(height: 8),
-            Text('Am Griff ziehen, um die Reihenfolge zu ändern.',
+            Text('Am Griff ziehen und mit dem Auge Abschnitte ein- oder ausblenden.',
               style: TextStyle(color: muted, fontSize: 13)),
           ]),
         ),
@@ -1588,8 +1990,20 @@ class _ProgressPageState extends State<ProgressPage> {
                 const SizedBox(width: 17),
                 Icon(icons[id]!, color: muted, size: 25),
                 const SizedBox(width: 19),
-                Expanded(child: Text(labels[id]!, style: const TextStyle(
+                Expanded(child: Text(labels[id]!, style: TextStyle(
+                  color: widget.store.hiddenProgressSections.contains(id)
+                      ? muted : ink,
                   fontWeight: FontWeight.w700, fontSize: 16))),
+                IconButton(
+                  tooltip: widget.store.hiddenProgressSections.contains(id)
+                      ? '${labels[id]} einblenden' : '${labels[id]} ausblenden',
+                  icon: Icon(widget.store.hiddenProgressSections.contains(id)
+                      ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                    color: widget.store.hiddenProgressSections.contains(id)
+                        ? muted : ink),
+                  onPressed: () => widget.store.setProgressSectionVisible(id,
+                    visible: widget.store.hiddenProgressSections.contains(id)),
+                ),
                 ReorderableDragStartListener(
                   index: index,
                   child: Tooltip(
@@ -1612,6 +2026,7 @@ class _ProgressPageState extends State<ProgressPage> {
     if (widget.editing) return _buildReorderView();
     final weights = widget.store.sortedWeights;
     final records = widget.store.sortedRecords;
+    final automaticRecords = widget.store.automaticRecords;
     final sports = exerciseProgressSports(widget.store);
     final combinations = <({String sport, String exercise})>[
       for (final s in sports)
@@ -1638,119 +2053,14 @@ class _ProgressPageState extends State<ProgressPage> {
     final overview = buildOverviewSections(context, widget.store, widget.onTrack);
     final sections = <String, List<Widget>>{
       ...overview,
+      'steps': [
+        const SectionHeading(title: 'Schritte'),
+        _buildStepsCard(),
+      ],
       'exercises': [
-      const SectionHeading(title: 'Leistungsentwicklung'),
-      WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (combinations.isEmpty)
-          Text('Noch keine Übung vorhanden. Lege zuerst eine Satzübung an.',
-            style: TextStyle(color: muted))
-        else ...[
-          DropdownButtonFormField<({String sport, String exercise})>(
-            key: ValueKey('progress-combination-${selectedCombination?.sport}-${selectedCombination?.exercise}'),
-            value: selectedCombination,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Sportart → Übung',
-              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12)),
-            items: combinations.map((item) =>
-              DropdownMenuItem<({String sport, String exercise})>(
-                value: item,
-                child: Text('${item.sport} → ${item.exercise}',
-                  overflow: TextOverflow.ellipsis),
-              )).toList(),
-            onChanged: (value) {
-              if (value == null) return;
-              setState(() {
-                _selectedSport = value.sport;
-                _selectedExercise = value.exercise;
-              });
-            },
-          ),
-          const SizedBox(height: 10),
-          // Gleiche Darstellung wie die Zeitraum-Auswahl im Gewichtsverlauf:
-          // zwei kompakte Schaltflächen mit dunkler Schrift auf hellblauem Grund.
-          Row(children: [
-            Expanded(flex: 2, child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => setState(() => _exerciseRange =
-                  _exerciseRange == ExerciseRange.month
-                      ? ExerciseRange.year : ExerciseRange.month),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: softBlue,
-                  borderRadius: BorderRadius.circular(12)),
-                child: Text(_exerciseRange.label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12,
-                    fontWeight: FontWeight.w700, color: ink)),
-              ),
-            )),
-            const SizedBox(width: 3),
-            Expanded(flex: 3, child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => setState(() => _exerciseValueMode =
-                  switch (_exerciseValueMode) {
-                    ExerciseValueMode.best => ExerciseValueMode.average,
-                    ExerciseValueMode.average => ExerciseValueMode.sum,
-                    ExerciseValueMode.sum => ExerciseValueMode.best,
-                  }),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: softBlue,
-                  borderRadius: BorderRadius.circular(12)),
-                child: Text(switch (_exerciseValueMode) {
-                    ExerciseValueMode.best => exerciseMetric == ExerciseMetric.duration
-                        ? 'Längste Zeit' : 'Meiste Wdh.',
-                    ExerciseValueMode.average => exerciseMetric == ExerciseMetric.duration
-                        ? 'Ø Zeit' : 'Ø Wdh.',
-                    ExerciseValueMode.sum => exerciseMetric == ExerciseMetric.duration
-                        ? 'Summe Zeit' : 'Summe Wdh.',
-                  },
-                  textAlign: TextAlign.center,
-                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12,
-                    fontWeight: FontWeight.w700, color: ink)),
-              ),
-            )),
-          ]),
-          const SizedBox(height: 10),
-          if (exercise == null)
-            SizedBox(height: 150, child: Center(child: Text(
-              'Noch keine Übung eingetragen.',
-              style: TextStyle(color: muted), textAlign: TextAlign.center)))
-          else ...[
-            ExerciseChart(points: exercisePoints, range: _exerciseRange,
-              metric: exerciseMetric),
-            const SizedBox(height: 8),
-            Row(children: [
-              Container(width: 18, height: 3, decoration: BoxDecoration(
-                color: accent, borderRadius: BorderRadius.circular(2))),
-              const SizedBox(width: 8),
-              Expanded(child: Text(switch (_exerciseValueMode) {
-                  ExerciseValueMode.best => exerciseMetric == ExerciseMetric.duration
-                      ? 'Längste Satzdauer je Training'
-                      : 'Meiste Wiederholungen in einem Satz je Training',
-                  ExerciseValueMode.average => exerciseMetric == ExerciseMetric.duration
-                      ? 'Durchschnittliche Satzdauer je Training'
-                      : 'Durchschnittliche Wiederholungen je Satz',
-                  ExerciseValueMode.sum => exerciseMetric == ExerciseMetric.duration
-                      ? 'Gesamtdauer aller Sätze je Training'
-                      : 'Summe aller Wiederholungen je Training',
-                }, style: TextStyle(color: muted, fontSize: 12))),
-            ]),
-            if (exercisePoints.isNotEmpty) ...[
-              const SizedBox(height: 9),
-              Text(
-                'Zuletzt: ${exerciseMetric == ExerciseMetric.duration ? formatSeconds(exercisePoints.last.value.round()) : '${formatDecimal(exercisePoints.last.value)} Wdh.'} · '
-                '${exercisePoints.last.sets} Sätze · '
-                '${fullDate(exercisePoints.last.date)}',
-                style: TextStyle(color: muted, fontSize: 12),
-              ),
-            ],
-          ],
-        ],
-      ])),
+        const SectionHeading(title: 'Leistungsentwicklung'),
+        _buildExerciseCard(combinations, selectedCombination,
+          exerciseMetric, exercisePoints),
       ],
       'challenges': [
         SectionHeading(title: 'Challenge-Timer', action: 'Hinzufügen',
@@ -1763,29 +2073,62 @@ class _ProgressPageState extends State<ProgressPage> {
         _buildWeightCard(weights),
       ],
       'records': [
-      SectionHeading(title: 'Persönliche Rekorde', action: 'Neuer Rekord',
-        onAction: () => showRecordForm(context, widget.store)),
-      if (records.isEmpty)
-        EmptyHint(icon: Icons.emoji_events_outlined, title: 'Noch keine Rekorde',
-          subtitle: 'Halte z. B. deine Pull-ups, Bestzeit oder weiteste Strecke fest.',
-          action: 'Rekord hinzufügen',
-          onAction: () => showRecordForm(context, widget.store))
-      else
-        WhiteCard(padding: EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-          child: Column(children: [for (var i = 0; i < records.length; i++) ...[
-            RecordRow(record: records[i], store: widget.store),
-            if (i != records.length - 1) Divider(height: 1),
-          ]])),
+        SectionHeading(title: 'Persönliche Rekorde', action: 'Neuer Rekord',
+          onAction: () => showRecordForm(context, widget.store)),
+        if (records.isEmpty && automaticRecords.isEmpty)
+          EmptyHint(icon: Icons.emoji_events_outlined, title: 'Noch keine Rekorde',
+            subtitle: 'Trage eine Aktivität ein oder füge einen eigenen Rekord hinzu.',
+            action: 'Rekord hinzufügen',
+            onAction: () => showRecordForm(context, widget.store))
+        else ...[
+          if (automaticRecords.isNotEmpty) ...[
+            Padding(padding: const EdgeInsets.only(bottom: 9),
+              child: Text('Automatisch aus Aktivitäten, Schritten und Gewicht',
+                style: TextStyle(fontSize: 12, color: muted,
+                  fontWeight: FontWeight.w600))),
+            WhiteCard(padding: const EdgeInsets.symmetric(
+                horizontal: 16, vertical: 5),
+              child: Column(children: [
+                for (var i = 0; i < automaticRecords.length; i++) ...[
+                  RecordRow(record: automaticRecords[i],
+                    store: widget.store, automatic: true),
+                  if (i != automaticRecords.length - 1)
+                    const Divider(height: 1),
+                ],
+              ])),
+          ],
+          if (records.isNotEmpty) ...[
+            if (automaticRecords.isNotEmpty) const SizedBox(height: 17),
+            Padding(padding: const EdgeInsets.only(bottom: 9),
+              child: Text('Manuell eingetragen', style: TextStyle(
+                fontSize: 12, color: muted, fontWeight: FontWeight.w600))),
+            WhiteCard(padding: const EdgeInsets.symmetric(
+                horizontal: 16, vertical: 5),
+              child: Column(children: [
+                for (var i = 0; i < records.length; i++) ...[
+                  RecordRow(record: records[i], store: widget.store),
+                  if (i != records.length - 1) const Divider(height: 1),
+                ],
+              ])),
+          ],
+        ],
       ],
     };
     return AppScrollPage(children: [
       PageIntro(title: 'Fortschritt',
         subtitle: 'Regelmäßigkeit ist wichtiger als eine einzelne starke Einheit. '
           'Die Leistung folgt mit der Zeit.'),
-      for (final sectionId in widget.store.progressSectionOrder) ...[
-        ...sections[sectionId]!,
-        const SizedBox(height: 27),
-      ],
+      if (widget.store.hiddenProgressSections.length ==
+          widget.store.progressSectionOrder.length)
+        Padding(padding: const EdgeInsets.only(top: 16),
+          child: Text('Alle Abschnitte sind ausgeblendet. Mit dem '
+              'Stift-Symbol oben kannst du sie wieder einblenden.',
+            style: TextStyle(color: muted))),
+      for (final sectionId in widget.store.progressSectionOrder)
+        if (!widget.store.hiddenProgressSections.contains(sectionId)) ...[
+          ...?sections[sectionId],
+          const SizedBox(height: 27),
+        ],
     ]);
   }
 }
@@ -2279,37 +2622,67 @@ class _WeightHistorySheetState extends State<_WeightHistorySheet> {
   );
 }
 
+/// Das Symbol beschreibt die Sportart statt alle Rekorde als Pokal darzustellen.
+/// Für ältere manuelle Rekorde ohne Sportart werden sinnvolle Kategorie-Symbole
+/// verwendet; bereits vorhandene Daten müssen dafür nicht migriert werden.
+IconData recordSportIcon(PersonalRecord record) {
+  if (record.category == 'Gewicht' || record.sport == 'Gewicht') {
+    return Icons.monitor_weight_outlined;
+  }
+  if (record.category == 'Schritte' || record.sport == 'Schritte') {
+    return Icons.directions_walk_rounded;
+  }
+  final sport = record.sport?.trim();
+  if (sport != null && sport.isNotEmpty) return sportIcon(sport);
+  return switch (record.category) {
+    'Wiederholungen' => Icons.fitness_center_rounded,
+    'Distanz' => Icons.route_rounded,
+    'Zeit' => Icons.timer_outlined,
+    _ => sportIcon(record.category),
+  };
+}
+
 class RecordRow extends StatelessWidget {
   final PersonalRecord record;
   final FitnessStore store;
-  RecordRow({super.key, required this.record, required this.store});
+  final bool automatic;
+  const RecordRow({super.key, required this.record, required this.store,
+    this.automatic = false});
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.symmetric(vertical: 9),
     child: Row(children: [
       Container(width: 43, height: 43, decoration: BoxDecoration(
         color: softBlue, borderRadius: BorderRadius.circular(13)),
-        child: Icon(Icons.emoji_events_outlined, color: accent, size: 22)),
+        child: Icon(recordSportIcon(record), color: ink, size: 22)),
       SizedBox(width: 12),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(record.title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
         SizedBox(height: 3),
-        Text('${record.category} · ${shortDate(record.date)}',
+        Text('${record.sport ?? record.category} · ${shortDate(record.date)}',
           style: TextStyle(color: muted, fontSize: 12)),
       ])),
       Text(record.category == 'Zeit'
           ? formatSeconds(storedRecordSeconds(record.value, record.unit))
-          : '${formatDecimal(record.value)} ${record.unit}',
-        style: TextStyle(fontWeight: FontWeight.w800)),
-      PopupMenuButton<String>(tooltip: 'Rekord-Optionen',
-        onSelected: (choice) {
-          if (choice == 'edit') showRecordForm(context, store, existing: record);
-          if (choice == 'delete') confirmDelete(context,
-            () => store.deleteRecord(record.id));
-        }, itemBuilder: (_) => [
-          PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
-          PopupMenuItem(value: 'delete', child: Text('Löschen')),
-        ], icon: Icon(Icons.more_horiz_rounded, color: muted)),
+          : record.category == 'Schritte'
+              ? formatSteps(record.value.round())
+              : '${formatDecimal(record.value)} ${record.unit}',
+        style: const TextStyle(fontWeight: FontWeight.w800)),
+      if (automatic)
+        Padding(padding: const EdgeInsets.only(left: 12, right: 4),
+          child: Tooltip(message: 'Automatisch berechnet',
+            child: Icon(Icons.auto_awesome_outlined,
+              color: muted, size: 19)))
+      else
+        PopupMenuButton<String>(tooltip: 'Rekord-Optionen',
+          onSelected: (choice) {
+            if (choice == 'edit') showRecordForm(context, store, existing: record);
+            if (choice == 'delete') confirmDelete(context,
+              () => store.deleteRecord(record.id));
+          }, itemBuilder: (_) => [
+            const PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
+            const PopupMenuItem(value: 'delete', child: Text('Löschen')),
+          ], icon: Icon(Icons.more_horiz_rounded, color: muted)),
     ]),
   );
 }

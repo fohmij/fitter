@@ -246,6 +246,6 @@ class _IntervalTimerPageState extends State<IntervalTimerPage> {
         const SizedBox(height: 8),
         // Der Picker aktualisiert diesen Controller. Persistenz erfolgt über
         // den Listener, auch wenn der Nutzer das Sheet ohne Start schließt.
-        hmsField(controller),
+        hmsField(controller, quickOptions: widget.store.durationQuickOptions),
       ]);
 }
