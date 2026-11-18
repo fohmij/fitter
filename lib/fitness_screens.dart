@@ -552,6 +552,9 @@ class _CalendarPageState extends State<CalendarPage> {
   late DateTime _focusedDay = dayOnly(widget.selectedDate);
   double _focusHeight = 160;
   bool _focusUpdateScheduled = false;
+  // Nach Änderungen an Aktivitäten soll der Fokusrahmen sofort auf die
+  // neu gemessene Tageshöhe springen. Beim normalen Tageswechsel animiert er.
+  bool _instantFocusResize = false;
   bool _isSnapping = false;
   bool _selectionFromScroll = false;
   int _snapGeneration = 0;
@@ -591,9 +594,10 @@ class _CalendarPageState extends State<CalendarPage> {
       _scheduleCenter(widget.selectedDate,
           animated: !changingWeek && !enteredWeekMode);
     } else if (activitiesChanged) {
-      // Erst nach dem neuen Layout rechnen, dann den ganzen Tag mittig
-      // einrasten lassen. Nicht während normaler Scroll-Gesten korrigieren.
-      _scheduleCenter(_focusedDay, animated: true);
+      // Bei Löschen/Bearbeiten ändert sich die Höhe des aktiven Tages.
+      // Beides im selben Layout-Zyklus nachmessen und ohne Scrollanimation
+      // neu ausrichten, statt erst einen normalen Tages-Snap abzuwarten.
+      _scheduleFocusSyncAfterActivityChange();
     } else {
       _scheduleFocusMeasurement();
     }
@@ -612,6 +616,51 @@ class _CalendarPageState extends State<CalendarPage> {
   int _indexFor(DateTime day) => DateTime.utc(day.year, day.month, day.day)
       .difference(DateTime.utc(widget.visibleWeek.year,
           widget.visibleWeek.month, widget.visibleWeek.day)).inDays;
+
+  /// Synchronisiert den Fokus nach Änderungen in der Aktivitätsliste.
+  /// Die Liste ist beim nächsten Post-Frame-Callback bereits neu aufgebaut.
+  /// Eine eventuell noch laufende Zentrieranimation wird dabei verworfen.
+  void _scheduleFocusSyncAfterActivityChange() {
+    final generation = ++_snapGeneration;
+    _isSnapping = true;
+    _instantFocusResize = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.mode != CalendarViewMode.week ||
+          generation != _snapGeneration) return;
+      final index = _indexFor(_focusedDay);
+      if (index < 0 || index > 6) {
+        _instantFocusResize = false;
+        _isSnapping = false;
+        return;
+      }
+
+      final render = _sectionKeys[index].currentContext?.findRenderObject();
+      if (render is RenderBox && render.hasSize &&
+          (_focusHeight - render.size.height).abs() > 0.5) {
+        setState(() => _focusHeight = render.size.height);
+      }
+      // Die Scrollposition direkt zur neuen Mitte korrigieren; ein animiertes
+      // Scrollen würde den verkleinerten Fokus vorübergehend verschieben.
+      _moveSectionToCenter(index, animated: false);
+      // Eine zweite Messung fängt weitere Layoutänderungen nach setState ab.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || generation != _snapGeneration) return;
+        final updated = _sectionKeys[index].currentContext?.findRenderObject();
+        if (updated is RenderBox && updated.hasSize &&
+            (_focusHeight - updated.size.height).abs() > 0.5) {
+          setState(() => _focusHeight = updated.size.height);
+        }
+        _moveSectionToCenter(index, animated: false);
+        // Erst nach dem Layout mit der neuen Rahmenhöhe die normale
+        // Animation wieder einschalten.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || generation != _snapGeneration) return;
+          _instantFocusResize = false;
+          _isSnapping = false;
+        });
+      });
+    });
+  }
 
   void _scheduleCenter(DateTime day, {required bool animated}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -632,6 +681,7 @@ class _CalendarPageState extends State<CalendarPage> {
     if (index < 0 || index > 6) return;
     final generation = ++_snapGeneration;
     _isSnapping = true;
+    _instantFocusResize = false;
     if (!sameDay(_focusedDay, day)) {
       setState(() => _focusedDay = dayOnly(day));
     }
@@ -892,7 +942,8 @@ class _CalendarPageState extends State<CalendarPage> {
     });
     return Stack(key: _viewportKey, fit: StackFit.expand, children: [
       AnimatedPositioned(
-        duration: const Duration(milliseconds: 210),
+        duration: _instantFocusResize
+            ? Duration.zero : const Duration(milliseconds: 210),
         curve: Curves.easeOutCubic,
         left: 0, right: 0,
         top: (limits.maxHeight - bannerHeight) / 2,
@@ -927,6 +978,7 @@ class _CalendarPageState extends State<CalendarPage> {
               // Eine neue Berührung darf eine laufende Zentrierung abbrechen.
               _snapGeneration++;
               _isSnapping = false;
+              _instantFocusResize = false;
             } else if (notification is ScrollEndNotification) {
               // Beim Loslassen sanft zum nächsten vollständigen Tag gleiten.
               _snapToClosestDay();
@@ -1733,13 +1785,19 @@ class _ProgressPageState extends State<ProgressPage> {
                 ),
             ],
           )),
+          _flipWeightButton(),
           IconButton(
             tooltip: 'Start-, Zielgewicht, Diagrammbereich und Messzeiten einstellen',
             icon: const Icon(Icons.tune_rounded),
             color: accent,
             onPressed: _editWeightReferenceLines,
           ),
-          _flipWeightButton(),
+          IconButton(
+            tooltip: 'Gewicht hinzufügen',
+            icon: const Icon(Icons.add_circle_outline_rounded),
+            color: accent,
+            onPressed: () => showWeightForm(context, widget.store),
+          ),
         ]),
         // Fester Abstand: Die Zeitraum-Auswahl soll direkt auf die
         // Messungsinformation folgen, nicht an den Kartenboden rutschen.
@@ -1763,14 +1821,17 @@ class _ProgressPageState extends State<ProgressPage> {
           ],
         ]),
         const SizedBox(height: 12),
-        WeightChart(
+        // Nimmt genau den verbleibenden Raum ein. Bei einem Tageszeitfilter
+        // braucht der Kopf eine zusätzliche Textzeile, ohne die 395px-Karte
+        // unten zu überfüllen oder die Rückseite zu verändern.
+        Expanded(child: WeightChart(
           entries: weights,
           range: _range,
           startWeightKg: widget.store.weightStartKg,
           goalWeightKg: widget.store.weightGoalKg,
           axisMinKg: widget.store.weightAxisMinKg,
           axisMaxKg: widget.store.weightAxisMaxKg,
-        ),
+        )),
       ],
     ));
   }

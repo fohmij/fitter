@@ -32,10 +32,22 @@ class WeightChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final end = dayOnly(DateTime.now());
+    final today = DateTime.now();
+    final end = DateTime(today.year, today.month, today.day);
     final start = DateTime(end.year, end.month, end.day - range.days + 1);
-    final points = entries.where((e) => !e.date.isBefore(start) &&
-        !e.date.isAfter(end)).toList()..sort((a, b) => a.date.compareTo(b.date));
+    // Kalendertage inklusive des gesamten heutigen Tages vergleichen.
+    // UTC-Tagesindizes vermeiden Fehler durch Uhrzeit oder Sommerzeit.
+    int dayStamp(DateTime date) => DateTime.utc(
+        date.year, date.month, date.day).millisecondsSinceEpoch;
+    final startStamp = dayStamp(start);
+    final endStamp = dayStamp(end);
+    final points = entries.where((entry) {
+      final stamp = dayStamp(entry.date);
+      return stamp >= startStamp && stamp <= endStamp;
+    }).toList()..sort((a, b) {
+      final byDate = a.date.compareTo(b.date);
+      return byDate != 0 ? byDate : a.id.compareTo(b.id);
+    });
     if (points.isEmpty && startWeightKg == null && goalWeightKg == null) {
       return SizedBox(height: 192, child: Center(
         child: Text('Noch keine Gewichtswerte in diesem Zeitraum.',
@@ -123,9 +135,39 @@ class WeightChartPainter extends CustomPainter {
       upper = topTick.toDouble();
     }
     final span = math.max(0.01, upper - lower);
-    int stamp(DateTime date) => DateTime.utc(
-        date.year, date.month, date.day).millisecondsSinceEpoch;
-    final interval = math.max(1, stamp(end) - stamp(start));
+    // Jedes Datum bekommt einen eigenen horizontalen Platz. Statt Punkte auf
+    // den Tageswechsel (und den rechten Diagrammrand) zu setzen, werden sie
+    // mitten in ihrem Tagesbereich angeordnet. Mehrere Messungen desselben
+    // Tages verteilen sich in zeitlicher Reihenfolge leicht nach links/rechts.
+    // So bleiben morgens, mittags und abends auch bei „Alle“ getrennt.
+    int dayIndex(DateTime date) => DateTime.utc(
+        date.year, date.month, date.day).difference(
+            DateTime.utc(start.year, start.month, start.day)).inDays;
+    final measurementsByDay = <int, List<WeightEntry>>{};
+    for (final entry in points) {
+      measurementsByDay.putIfAbsent(dayIndex(entry.date), () => []).add(entry);
+    }
+    int timeOrder(WeightEntry entry) => switch (entry.timeOfDay) {
+      WeightTimeOfDay.morning => 0,
+      WeightTimeOfDay.midday => 1,
+      WeightTimeOfDay.evening => 2,
+      null => 3,
+    };
+    final slotById = <String, double>{};
+    for (final group in measurementsByDay.values) {
+      group.sort((a, b) {
+        final byTime = timeOrder(a).compareTo(timeOrder(b));
+        if (byTime != 0) return byTime;
+        final byDate = a.date.compareTo(b.date);
+        return byDate != 0 ? byDate : a.id.compareTo(b.id);
+      });
+      for (var index = 0; index < group.length; index++) {
+        // -0.33 .. +0.33 des Tages-Slots; auch gleiche Tageszeiten erhalten
+        // verschiedene X-Positionen. Einzelne Messungen bleiben zentriert.
+        slotById[group[index].id] = group.length == 1 ? 0.0
+            : -0.33 + 0.66 * index / (group.length - 1);
+      }
+    }
 
     void paintText(String text, Offset position, {TextAlign align = TextAlign.left}) {
       final tp = TextPainter(
@@ -163,11 +205,14 @@ class WeightChartPainter extends CustomPainter {
     }
 
     Offset offset(WeightEntry p) {
-      final ratioX = (stamp(p.date) - stamp(start)) / interval;
+      final dayPosition = dayIndex(p.date) + 0.5 + (slotById[p.id] ?? 0.0);
+      final ratioX = (dayPosition / range.days).clamp(0.0, 1.0);
       final ratioY = (p.kg - lower) / span;
-      return Offset(left + w * ratioX.clamp(0.0, 1.0), top + h * (1 - ratioY));
+      return Offset(left + w * ratioX, top + h * (1 - ratioY));
     }
 
+    // In chronologischer Reihenfolge zeichnen; die Punkte selbst stammen
+    // direkt aus den gefilterten Einträgen und werden nicht je Tag aggregiert.
     final sorted = points.map(offset).toList();
     canvas.save();
     canvas.clipRect(Rect.fromLTWH(left, top, w, h));
