@@ -369,6 +369,8 @@ class FitnessStore extends ChangeNotifier {
   /// Leere Auswahl = alle Messungen (auch ältere ohne Tageszeit).
   /// Ansonsten werden ausschließlich die gewählten Messzeiten angezeigt.
   Set<WeightTimeOfDay> weightChartTimeFilter = <WeightTimeOfDay>{};
+  /// Zeitraum der Leistungsentwicklung (monatlich oder jährlich), dauerhaft.
+  String exerciseChartRange = 'month';
 
   bool shouldShowWeightOnChart(WeightEntry entry) =>
       weightChartTimeFilter.isEmpty ||
@@ -428,6 +430,7 @@ class FitnessStore extends ChangeNotifier {
             : <String>{};
         weightChartTimeFilter = WeightTimeOfDay.values
             .where((time) => savedWeightTimes.contains(time.name)).toSet();
+        exerciseChartRange = j['exerciseChartRange'] == 'year' ? 'year' : 'month';
         if (weightAxisMinKg == null || weightAxisMaxKg == null ||
             weightAxisMinKg! >= weightAxisMaxKg!) {
           weightAxisMinKg = null;
@@ -535,6 +538,7 @@ class FitnessStore extends ChangeNotifier {
       'weightAxisMinKg': weightAxisMinKg,
       'weightAxisMaxKg': weightAxisMaxKg,
       'weightChartTimeFilter': weightChartTimeFilter.map((time) => time.name).toList(),
+      'exerciseChartRange': exerciseChartRange,
       'progressSectionOrder': progressSectionOrder,
       'hiddenProgressSections': hiddenProgressSections.toList(),
       'healthConnectEnabled': healthConnectEnabled,
@@ -848,6 +852,12 @@ class FitnessStore extends ChangeNotifier {
     if (weightAxisMinKg == minKg && weightAxisMaxKg == maxKg) return;
     weightAxisMinKg = minKg;
     weightAxisMaxKg = maxKg;
+    _commit();
+  }
+
+  void setExerciseChartRange(String value) {
+    if ((value != 'month' && value != 'year') || exerciseChartRange == value) return;
+    exerciseChartRange = value;
     _commit();
   }
 

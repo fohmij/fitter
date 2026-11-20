@@ -42,7 +42,8 @@ class ChartDateAxis {
     double x(DateTime date) => left + plotWidth *
         ((date.millisecondsSinceEpoch - first.millisecondsSinceEpoch) / msRange);
 
-    void label(String value, double atX, {double fontSize = 9.5}) {
+    void label(String value, double atX,
+        {double fontSize = 9.5, double topOffset = 10}) {
       final painter = TextPainter(
         text: TextSpan(text: value, style: TextStyle(
           color: textColor, fontSize: fontSize, fontWeight: FontWeight.w600)),
@@ -51,13 +52,24 @@ class ChartDateAxis {
       )..layout();
       final lx = (atX - painter.width / 2)
           .clamp(left - 4, size.width - right - painter.width + 4).toDouble();
-      painter.paint(canvas, Offset(lx, size.height - bottom + 10));
+      painter.paint(canvas, Offset(lx, plotBottom + topOffset));
     }
 
     if (mode == ChartCalendarAxis.week) {
-      // Die Siebentagesansicht behält die Tagesangaben an den Endpunkten.
-      label('${first.day}.${first.month}.', left + 17, fontSize: 10);
-      label('${last.day}.${last.month}.', size.width - right - 17, fontSize: 10);
+      // Sieben Tagespositionen decken sich mit den Mittelpunkten der
+      // Gewichtsmessungen. Zwei Achsenzeilen: Wochentage direkt unter dem
+      // Plot und Start-/Enddatum darunter, ohne zusätzliche Diagrammhöhe.
+      const weekdays = <String>['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+      for (var i = 0; i < 7; i++) {
+        final weekday = first.add(Duration(days: i)).weekday;
+        final middle = left + plotWidth * (i + .5) / 7;
+        label(weekdays[weekday - 1], middle,
+          fontSize: 9.5, topOffset: 1);
+      }
+      label('${first.day}.${first.month}.', left + 17,
+        fontSize: 10, topOffset: 20);
+      label('${last.day}.${last.month}.', size.width - right - 17,
+        fontSize: 10, topOffset: 20);
       return;
     }
 

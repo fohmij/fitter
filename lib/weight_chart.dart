@@ -211,9 +211,13 @@ class WeightChartPainter extends CustomPainter {
       return Offset(left + w * ratioX, top + h * (1 - ratioY));
     }
 
-    // In chronologischer Reihenfolge zeichnen; die Punkte selbst stammen
-    // direkt aus den gefilterten Einträgen und werden nicht je Tag aggregiert.
-    final sorted = points.map(offset).toList();
+    // In der tatsächlichen X-Reihenfolge verbinden. Die Eintraege sind zwar
+    // nach ihrem DateTime sortiert, ihre X-Position richtet sich bei mehreren
+    // Messungen am selben Tag aber nach Morgens/Mittags/Abends. Ohne diese
+    // Sortierung kann die Linie zwischen solchen Punkten zuruecklaufen.
+    // Alle Messungen bleiben als einzelne Punkte erhalten.
+    final sorted = points.map(offset).toList()
+      ..sort((a, b) => a.dx.compareTo(b.dx));
     canvas.save();
     canvas.clipRect(Rect.fromLTWH(left, top, w, h));
     if (sorted.length > 1) {

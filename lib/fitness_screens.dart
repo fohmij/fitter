@@ -559,6 +559,7 @@ class _CalendarPageState extends State<CalendarPage> {
   bool _selectionFromScroll = false;
   int _snapGeneration = 0;
   double _headerDragDistance = 0;
+  double _contentDragDistance = 0;
   int _headerDirection = 1;
   late List<SportEntry> _lastActivities = widget.store.activities;
 
@@ -804,13 +805,22 @@ class _CalendarPageState extends State<CalendarPage> {
     }
   }
 
-  void _handleHeaderSwipe(DragEndDetails details) {
+  void _handlePageSwipe(DragEndDetails details, double distance) {
     final velocity = details.primaryVelocity ?? 0;
-    if (_headerDragDistance.abs() < 44 && velocity.abs() < 450) return;
-    final direction = _headerDragDistance.abs() > 14
-        ? _headerDragDistance : velocity;
+    if (distance.abs() < 44 && velocity.abs() < 450) return;
+    final direction = distance.abs() > 14 ? distance : velocity;
     // Nach links wischen = vorwärts; nach rechts = zurück.
     _changePage(direction < 0);
+  }
+
+  void _handleHeaderSwipe(DragEndDetails details) {
+    _handlePageSwipe(details, _headerDragDistance);
+    _headerDragDistance = 0;
+  }
+
+  void _handleContentSwipe(DragEndDetails details) {
+    _handlePageSwipe(details, _contentDragDistance);
+    _contentDragDistance = 0;
   }
 
   /// Von einem Tages-Plus oder einem bearbeiteten Eintrag aus fokussieren.
@@ -843,7 +853,17 @@ class _CalendarPageState extends State<CalendarPage> {
     final weekEnd = DateTime(widget.visibleWeek.year,
         widget.visibleWeek.month, widget.visibleWeek.day + 6);
     final month = widget.visibleMonth;
-    return Column(children: [
+    // Gesten über die gesamte Tracken-Seite, auch auf freiem Bereich.
+    // Vertikales Scrollen der Tageslisten bleibt unabhängig davon möglich.
+    return GestureDetector(
+      key: const Key('calendar-content-swipe'),
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (_) => _contentDragDistance = 0,
+      onHorizontalDragUpdate: (details) =>
+          _contentDragDistance += details.delta.dx,
+      onHorizontalDragEnd: _handleContentSwipe,
+      onHorizontalDragCancel: () => _contentDragDistance = 0,
+      child: Column(children: [
       Center(child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
         child: Padding(
@@ -851,8 +871,8 @@ class _CalendarPageState extends State<CalendarPage> {
           child: Column(children: [
             Row(children: [
               const Expanded(child: Text('Tracken', style: TextStyle(
-                fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: -.7))),
-              Container(padding: const EdgeInsets.all(3),
+                fontSize: 29, fontWeight: FontWeight.w900, letterSpacing: -1))),
+              Container(padding: const EdgeInsets.all(2),
                 decoration: BoxDecoration(color: cardColor,
                   border: Border.all(color: border),
                   borderRadius: BorderRadius.circular(11)),
@@ -861,6 +881,10 @@ class _CalendarPageState extends State<CalendarPage> {
                   _modeButton('Monat', CalendarViewMode.month),
                 ])),
             ]),
+            const SizedBox(height: 5),
+            Align(alignment: Alignment.centerLeft,
+              child: Text('Fleiß festhalten.', style: TextStyle(
+                color: muted, fontSize: 14, height: 1.5))),
             const SizedBox(height: 10),
             // In der Datumsleiste kann man zusätzlich zu den Pfeilen
             // horizontal wischen: rechts = zurück, links = vorwärts.
@@ -922,7 +946,7 @@ class _CalendarPageState extends State<CalendarPage> {
       )),
       const Divider(height: 1),
       Expanded(child: isWeek ? _weekTimeline() : _monthContent()),
-    ]);
+    ]));
   }
 
   Widget _weekTimeline() => LayoutBuilder(builder: (context, limits) {
@@ -1022,7 +1046,7 @@ class _CalendarPageState extends State<CalendarPage> {
     final selected = widget.mode == value;
     return InkWell(onTap: () => widget.onModeChange(value),
       borderRadius: BorderRadius.circular(8),
-      child: Container(width: 72, height: 30, alignment: Alignment.center,
+      child: Container(width: 62, height: 28, alignment: Alignment.center,
         decoration: BoxDecoration(color: selected ? softBlue : Colors.transparent,
           borderRadius: BorderRadius.circular(8)),
         child: Text(label, style: TextStyle(fontSize: 12,
@@ -1330,7 +1354,8 @@ class _ProgressPageState extends State<ProgressPage> {
   // Das Icon folgt der Kartendrehung erst nach Ende der Animation.
   bool _weightIconBackVisible = false;
   double _weightSwipeDistance = 0;
-  ExerciseRange _exerciseRange = ExerciseRange.month;
+  ExerciseRange get _exerciseRange => widget.store.exerciseChartRange == 'year'
+      ? ExerciseRange.year : ExerciseRange.month;
   ExerciseValueMode _exerciseValueMode = ExerciseValueMode.best;
   bool _exerciseBackVisible = false;
   // Wie beim Gewichtsverlauf folgt das Symbol erst nach der Drehung.
@@ -1575,9 +1600,8 @@ class _ProgressPageState extends State<ProgressPage> {
           Row(children: [
             Expanded(flex: 2, child: InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: () => setState(() => _exerciseRange =
-                  _exerciseRange == ExerciseRange.month
-                      ? ExerciseRange.year : ExerciseRange.month),
+              onTap: () => widget.store.setExerciseChartRange(
+                  _exerciseRange == ExerciseRange.month ? 'year' : 'month'),
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 decoration: BoxDecoration(
@@ -1785,19 +1809,19 @@ class _ProgressPageState extends State<ProgressPage> {
                 ),
             ],
           )),
-          _flipWeightButton(),
-          IconButton(
-            tooltip: 'Start-, Zielgewicht, Diagrammbereich und Messzeiten einstellen',
-            icon: const Icon(Icons.tune_rounded),
-            color: accent,
-            onPressed: _editWeightReferenceLines,
-          ),
           IconButton(
             tooltip: 'Gewicht hinzufügen',
             icon: const Icon(Icons.add_circle_outline_rounded),
             color: accent,
             onPressed: () => showWeightForm(context, widget.store),
           ),
+          IconButton(
+            tooltip: 'Start-, Zielgewicht, Diagrammbereich und Messzeiten einstellen',
+            icon: const Icon(Icons.tune_rounded),
+            color: accent,
+            onPressed: _editWeightReferenceLines,
+          ),
+          _flipWeightButton(),
         ]),
         // Fester Abstand: Die Zeitraum-Auswahl soll direkt auf die
         // Messungsinformation folgen, nicht an den Kartenboden rutschen.
