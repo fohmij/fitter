@@ -478,7 +478,7 @@ String activitySummary(SportEntry entry) {
   if (varyingReps != null && varyingReps.isNotEmpty) {
     description = '${entry.sets} Sätze · ${varyingReps.join('/')} Wdh.';
   } else if (varyingTimes != null && varyingTimes.isNotEmpty) {
-    description = '${entry.sets} Sätze · ${varyingTimes.map(formatSeconds).join('/')}';
+    description = '${entry.sets} Sätze · ${compactSetDurations(varyingTimes)}';
   } else {
     final amount = entry.secondsPerSet == null
         ? '${entry.repetitions ?? 0} Wdh.'
@@ -524,7 +524,9 @@ class ActivityRow extends StatelessWidget {
             fontSize: emphasized ? 13 : 12,
             fontWeight: emphasized ? FontWeight.w600 : FontWeight.w400)),
         if (entry.kind == ActivityKind.sets && entry.exercise != null &&
-            entry.workoutName != null) ...[
+            entry.workoutName != null &&
+            entry.exercise!.trim().toLowerCase() !=
+                entry.workoutName!.trim().toLowerCase()) ...[
           SizedBox(height: 4),
           Text(entry.exercise!, style: TextStyle(
             color: emphasized ? focusedSecondary : muted,

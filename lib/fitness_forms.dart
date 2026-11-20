@@ -870,9 +870,32 @@ Future<WorkoutExercise?> showExerciseForm(BuildContext context, FitnessStore sto
   return result;
 }
 
+/// Zeigt aufeinanderfolgende gleich lange Sätze kompakt an, behält aber
+/// deren Reihenfolge bei: 2:00, 2:00, 2:20 -> 2x2:00/2:20.
+/// Die gespeicherten Einzelzeiten werden dabei nicht verändert.
+String compactSetDurations(List<int> secondsBySet) {
+  final parts = <String>[];
+  var index = 0;
+  while (index < secondsBySet.length) {
+    final seconds = secondsBySet[index];
+    var next = index + 1;
+    while (next < secondsBySet.length && secondsBySet[next] == seconds) {
+      next++;
+    }
+    final formatted = formatSeconds(seconds);
+    final shortTime = seconds < 3600 && formatted.startsWith('0')
+        ? formatted.substring(1) : formatted;
+    final count = next - index;
+    parts.add(count == 1 ? shortTime : '${count}x$shortTime');
+    index = next;
+  }
+  return parts.join('/');
+}
+
 String exerciseDescription(WorkoutExercise e) {
   final values = e.repetitionsBySet?.join('/') ??
-      e.durationBySetSeconds?.map(formatSeconds).join('/');
+      (e.durationBySetSeconds == null
+          ? null : compactSetDurations(e.durationBySetSeconds!));
   final description = values != null
       ? '${e.sets} Sätze · $values${e.secondsPerSet == null ? ' Wdh.' : ''}'
       : '${e.sets} × ${e.secondsPerSet == null ? '${e.reps} Wdh.' : formatSeconds(e.secondsPerSet!)}';
