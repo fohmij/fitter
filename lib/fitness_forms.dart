@@ -212,7 +212,10 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
       controllers: [durationField, kilometers, exercise, sets, reps,
           individualReps, individualTimes, interval, rest, note],
       child: StatefulBuilder(builder: (sheetContext, setSheetState) =>
-      modalFrame(sheetContext, manualHandle: false,
+      GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusScope.of(sheetContext).unfocus(),
+        child: modalFrame(sheetContext, manualHandle: false,
         title: existing == null ? 'Aktivität eintragen' : 'Eintrag bearbeiten', children: [
         if (store.workouts.isNotEmpty) ...[
           formLabel('Gespeicherte Vorlage verwenden'),
@@ -297,13 +300,16 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
         ] else if (kind == ActivityKind.kilometers) ...[
           formLabel('Strecke in Kilometern *'),
           TextField(
+            onTapOutside: (_) => FocusScope.of(sheetContext).unfocus(),
             controller: kilometers,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(hintText: 'z. B. 5,25', suffixText: 'km'),
           ),
         ] else ...[
           formLabel('Aktivität / Übung'),
-          TextField(controller: exercise,
+          TextField(
+            onTapOutside: (_) => FocusScope.of(sheetContext).unfocus(),
+            controller: exercise,
             decoration: InputDecoration(hintText: 'z. B. Klimmzüge oder Intervalllauf')),
           SizedBox(height: 15),
           formLabel('Art der Sätze'),
@@ -351,6 +357,7 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
                 ? 'Wiederholungen für jeden Satz *'
                 : 'Zeit für jeden Satz * (mm:ss oder hh:mm:ss)'),
             TextField(
+              onTapOutside: (_) => FocusScope.of(sheetContext).unfocus(),
               controller: setUnit == SetUnit.repetitions
                   ? individualReps : individualTimes,
               keyboardType: TextInputType.text,
@@ -373,7 +380,8 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
               Expanded(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start, children: [
                 formLabel('Sätze *'),
-                TextField(controller: sets, keyboardType: TextInputType.number,
+                TextField(onTapOutside: (_) => FocusScope.of(sheetContext).unfocus(),
+                  controller: sets, keyboardType: TextInputType.number,
                   decoration: const InputDecoration(hintText: '3')),
               ])),
               const SizedBox(width: 12),
@@ -382,7 +390,8 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
                 formLabel(setUnit == SetUnit.repetitions
                     ? 'Wdh. je Satz *' : 'Zeit je Satz * (hh:mm:ss)'),
                 if (setUnit == SetUnit.repetitions)
-                  TextField(controller: reps, keyboardType: TextInputType.number,
+                  TextField(onTapOutside: (_) => FocusScope.of(sheetContext).unfocus(),
+                    controller: reps, keyboardType: TextInputType.number,
                     decoration: const InputDecoration(hintText: '5'))
                 else hmsField(interval, hint: '00:02:00', quickOptions: store.durationQuickOptions),
               ])),
@@ -399,7 +408,8 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
         ],
         SizedBox(height: 18),
         formLabel('Notiz (optional)'),
-        TextField(controller: note, maxLines: 2,
+        TextField(onTapOutside: (_) => FocusScope.of(sheetContext).unfocus(),
+          controller: note, maxLines: 2,
           decoration: InputDecoration(hintText: 'Wie lief dein Training?')),
         SizedBox(height: 16),
         if (existing == null) CheckboxListTile(
@@ -536,7 +546,7 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
           }
           Navigator.of(sheetContext).pop(dayOnly(date));
         }, child: Text('Aktivität speichern')),
-      ]))),
+      ])))),
   );
   _dismissActivityInputToast();
   return savedDate;

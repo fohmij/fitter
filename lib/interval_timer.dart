@@ -9,6 +9,116 @@ import 'fitness_data.dart';
 import 'fitness_time.dart';
 import 'fitness_ui.dart';
 
+/// Kompakte Anzeige der laufenden Android-Intervallzeit in der App-Bar.
+/// Der Status stammt aus demselben Dienst wie die Benachrichtigung. Dadurch
+/// funktioniert die Anzeige auch bei geschlossenem Timer-Bottom-Sheet.
+class IntervalTimerAppBarStatus extends StatefulWidget {
+  final VoidCallback onTap;
+  const IntervalTimerAppBarStatus({super.key, required this.onTap});
+
+  @override
+  State<IntervalTimerAppBarStatus> createState() => _IntervalTimerAppBarStatusState();
+}
+
+class _IntervalTimerAppBarStatusState extends State<IntervalTimerAppBarStatus>
+    with WidgetsBindingObserver {
+  static const _channel = MethodChannel('fitter/interval_timer');
+  Timer? _poller;
+  bool _refreshing = false;
+  bool _active = true;
+  bool _running = false;
+  int _remaining = 0;
+  int _round = 1;
+  int _rounds = 1;
+  String _phase = 'prepare';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+    _poller = Timer.periodic(const Duration(milliseconds: 500), (_) => _refresh());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _active = state == AppLifecycleState.resumed;
+    if (_active) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    if (_refreshing || !_active) return;
+    _refreshing = true;
+    try {
+      final data = await _channel.invokeMapMethod<String, dynamic>('status');
+      if (!mounted) return;
+      final running = data?['running'] == true;
+      final remaining = (data?['remaining'] as num?)?.toInt() ?? 0;
+      final round = (data?['round'] as num?)?.toInt() ?? 1;
+      final rounds = (data?['rounds'] as num?)?.toInt() ?? 1;
+      final phase = data?['phase'] as String? ?? 'prepare';
+      if (_running != running || _remaining != remaining || _round != round ||
+          _rounds != rounds || _phase != phase) {
+        setState(() {
+          _running = running;
+          _remaining = remaining;
+          _round = round;
+          _rounds = rounds;
+          _phase = phase;
+        });
+      }
+    } on MissingPluginException {
+      // Kein Android-Timer verfügbar, z. B. bei Flutter Desktop.
+    } on PlatformException {
+      // Der nächste Poll-Versuch aktualisiert die Anzeige erneut.
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _poller?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_running) return const SizedBox.shrink();
+    final phaseName = switch (_phase) {
+      'prepare' => 'Vorbereitung',
+      'rest' => 'Pause',
+      _ => 'Training',
+    };
+    return Tooltip(
+      message: '$phaseName · Runde $_round von $_rounds · Timer öffnen',
+      child: Material(
+        color: accent,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: widget.onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Text(
+              '${formatCompactTime(_remaining)} · $_round/$_rounds',
+              maxLines: 1,
+              softWrap: false,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Bottom-sheet UI. Der Android-Vordergrunddienst verwaltet laufende Timer
 /// unabhängig davon, ob dieses Sheet gerade geöffnet ist.
 class IntervalTimerPage extends StatefulWidget {

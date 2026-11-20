@@ -144,8 +144,8 @@ class IntervalTimerService : Service() {
                     max(0, rounds - round - 1) * rest
             }
             state = mapOf("running" to true, "phase" to phase,
-                "round" to round, "remaining" to remaining,
-                "totalRemaining" to totalRemaining)
+                "round" to round, "rounds" to rounds,
+                "remaining" to remaining, "totalRemaining" to totalRemaining)
             if (lastShown != remaining || passedBoundary) {
                 lastShown = remaining
                 (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)

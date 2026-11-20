@@ -10,12 +10,33 @@ import 'interval_timer.dart';
 import 'challenge_timer.dart';
 import 'fitness_time.dart';
 
-Future<void> confirmDelete(BuildContext context, VoidCallback onDelete) async {
+Future<void> confirmDelete(BuildContext context, VoidCallback onDelete,
+    {SportEntry? activity}) async {
   final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-    title: Text('Eintrag löschen?'),
-    content: Text('Diese Aktion kann nicht rückgängig gemacht werden.'),
+    title: Text(activity == null ? 'Eintrag löschen?' : 'Aktivität löschen?'),
+    content: activity == null
+        ? const Text('Diese Aktion kann nicht rückgängig gemacht werden.')
+        : Column(mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Folgende Aktivität wird gelöscht:'),
+            const SizedBox(height: 12),
+            Text(activity.workoutName ?? activity.exercise ?? activity.sport,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            const SizedBox(height: 4),
+            Text('${activity.sport} · ${fullDate(activity.date)}',
+              style: TextStyle(color: muted)),
+            const SizedBox(height: 4),
+            Text(activitySummary(activity),
+              style: const TextStyle(fontWeight: FontWeight.w600)),
+            if (activity.exercise != null && activity.workoutName != null) ...[
+              const SizedBox(height: 4),
+              Text('Übung: ${activity.exercise}', style: TextStyle(color: muted)),
+            ],
+            const SizedBox(height: 14),
+            const Text('Diese Aktion kann nicht rückgängig gemacht werden.'),
+          ]),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Abbrechen')),
+      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
       TextButton(onPressed: () => Navigator.pop(ctx, true),
         child: Text('Löschen', style: TextStyle(color: accent))),
     ],
@@ -151,10 +172,14 @@ class _FitnessShellState extends State<FitnessShell> {
           // Reiner Schriftzug: kein App-Icon in der oberen Navigationsleiste.
           title: const Text('Fitter', style: TextStyle(fontSize: 23,
             fontWeight: FontWeight.w900, letterSpacing: -1.1)),
+          // Die Timer-Pille ist unabhängig von den rechten Aktions-Icons
+          // horizontal zur gesamten App-Bar zentriert.
+          flexibleSpace: SafeArea(
+            child: Center(
+              child: IntervalTimerAppBarStatus(onTap: _openIntervalTimer),
+            ),
+          ),
           actions: [
-            Padding(padding: EdgeInsets.only(right: 4),
-              child: Center(child: Text(shortDate(DateTime.now()),
-                style: TextStyle(color: muted, fontSize: 12, fontWeight: FontWeight.w700)))),
             if (_tab == 0)
               IconButton(
                 tooltip: _editingProgressSections
@@ -504,7 +529,8 @@ class ActivityRow extends StatelessWidget {
               if (saved != null) onActivitySaved?.call(saved);
             });
           }
-          if (value == 'delete') confirmDelete(context, () => store.deleteActivity(entry.id));
+          if (value == 'delete') confirmDelete(context,
+              () => store.deleteActivity(entry.id), activity: entry);
         },
         itemBuilder: (_) => [
           if (!entry.id.startsWith('healthconnect_bike_'))
@@ -1663,7 +1689,7 @@ class _ProgressPageState extends State<ProgressPage> {
                       ? 'Durchschnittliche Satzdauer je Training'
                       : 'Durchschnittliche Wiederholungen je Satz',
                   ExerciseValueMode.sum => exerciseMetric == ExerciseMetric.duration
-                      ? 'Gesamtdauer aller Sätze je Training'
+                      ? 'Gesamtdauer aller Sätze je Training (ohne Pausen)'
                       : 'Summe aller Wiederholungen je Training',
                 }, style: TextStyle(color: muted, fontSize: 12))),
             ]),
