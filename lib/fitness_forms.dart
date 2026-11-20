@@ -172,6 +172,7 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
   final rest = TextEditingController(text: (existing?.restSeconds ?? firstExercise?.restSeconds) == null
       ? '' : formatHms((existing?.restSeconds ?? firstExercise?.restSeconds)!));
   final note = TextEditingController(text: existing?.note ?? '');
+  final templateName = TextEditingController();
   final choices = [...store.availableSports];
   // Bereits bestehende Einträge bleiben bearbeitbar, selbst wenn ihre
   // Sportart inzwischen aus der Auswahl entfernt wurde. Neue Einträge
@@ -182,7 +183,7 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
   }
   if (choices.isEmpty) {
     for (final controller in [durationField, kilometers, exercise, sets, reps,
-        individualReps, individualTimes, interval, rest, note]) {
+        individualReps, individualTimes, interval, rest, note, templateName]) {
       controller.dispose();
     }
     formError(context, 'Bitte füge zuerst in den Einstellungen eine Sportart hinzu.');
@@ -210,7 +211,7 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
     builder: (sheetContext) => RouteControllers(
       controllers: [durationField, kilometers, exercise, sets, reps,
-          individualReps, individualTimes, interval, rest, note],
+          individualReps, individualTimes, interval, rest, note, templateName],
       child: StatefulBuilder(builder: (sheetContext, setSheetState) =>
       GestureDetector(
         behavior: HitTestBehavior.translucent,
@@ -412,14 +413,30 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
           controller: note, maxLines: 2,
           decoration: InputDecoration(hintText: 'Wie lief dein Training?')),
         SizedBox(height: 16),
-        if (existing == null) CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text('Als Vorlage speichern'),
-          subtitle: Text('Auf Workouts und direkt beim Eintragen wiederverwenden'),
-          value: saveAsTemplate,
-          onChanged: (value) => setSheetState(() => saveAsTemplate = value ?? false),
-        ),
-        SizedBox(height: 16),
+        if (existing == null) ...[
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Als Vorlage speichern'),
+            subtitle: const Text('Auf Workouts und direkt beim Eintragen wiederverwenden'),
+            value: saveAsTemplate,
+            onChanged: (value) => setSheetState(() => saveAsTemplate = value ?? false),
+          ),
+          if (saveAsTemplate) ...[
+            const SizedBox(height: 8),
+            formLabel('Name der Vorlage'),
+            TextField(
+              controller: templateName,
+              maxLength: 60,
+              textCapitalization: TextCapitalization.sentences,
+              onTapOutside: (_) => FocusScope.of(sheetContext).unfocus(),
+              decoration: const InputDecoration(
+                hintText: 'z. B. Intervallläufe kurz',
+                helperText: 'Leer lassen für einen automatisch erzeugten Namen',
+              ),
+            ),
+          ],
+        ],
+        const SizedBox(height: 16),
         ElevatedButton(onPressed: () {
           var duration = 0;
           int? durationSeconds;
@@ -525,13 +542,16 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
             restSeconds: restSeconds,
           ));
           if (saveAsTemplate && existing == null) {
-            final templateName = switch (kind) {
+            final generatedName = switch (kind) {
               ActivityKind.sets => exercise.text.trim(),
               ActivityKind.kilometers => '$sport · ${formatDistanceKm(distanceKm!)} km',
               ActivityKind.duration => '$sport · ${formatHms(durationSeconds!)}',
             };
             store.saveWorkout(WorkoutTemplate(
-              id: newId(), name: templateName, sport: sport,
+              id: newId(),
+              name: templateName.text.trim().isEmpty
+                  ? generatedName : templateName.text.trim(),
+              sport: sport,
               exercises: [WorkoutExercise(
                 name: kind == ActivityKind.sets ? exercise.text.trim() : sport,
                 sets: kind == ActivityKind.sets ? setCount! : 1,

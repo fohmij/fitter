@@ -289,6 +289,13 @@ Map<String, List<Widget>> buildOverviewSections(
     final today = dayOnly(DateTime.now());
     final monday = today.subtract(Duration(days: today.weekday - 1));
     final days = store.activeDays;
+    // Ein Punkt pro Aktivität statt nur ein Punkt pro aktivem Tag.
+    final activityCountsByDay = <DateTime, int>{};
+    for (final activity in store.activities) {
+      final activityDay = dayOnly(activity.date);
+      activityCountsByDay[activityDay] =
+          (activityCountsByDay[activityDay] ?? 0) + 1;
+    }
     final recent = store.sortedActivities.take(5).toList();
     return {
       'rhythm': [
@@ -321,8 +328,10 @@ Map<String, List<Widget>> buildOverviewSections(
       'week': [
       SectionHeading(title: 'Deine Woche', action: 'Tracken', onAction: onTrack),
       WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: List.generate(7, (i) {
+        Row(crossAxisAlignment: CrossAxisAlignment.start,
+          children: List.generate(7, (i) {
           final day = monday.add(Duration(days: i));
+          final activityCount = activityCountsByDay[day] ?? 0;
           final done = days.contains(day);
           final isToday = sameDay(day, today);
           return Expanded(child: Column(children: [
@@ -337,8 +346,17 @@ Map<String, List<Widget>> buildOverviewSections(
               child: Text('${day.day}', style: TextStyle(fontSize: 13,
                 fontWeight: FontWeight.w800, color: done ? Colors.white : ink))),
             SizedBox(height: 8),
-            Container(width: 4, height: 4, decoration: BoxDecoration(
-              shape: BoxShape.circle, color: done ? accent : Colors.transparent)),
+            // Bei vielen Aktivitäten umbrechen, statt Punkte abzuschneiden.
+            SizedBox(width: 38, child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 3,
+              runSpacing: 3,
+              children: List.generate(activityCount, (_) => Container(
+                width: 4, height: 4,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle, color: accent),
+              )),
+            )),
           ]));
         })),
         SizedBox(height: 16),
@@ -1270,6 +1288,54 @@ class TimelineDaySection extends StatelessWidget {
   }
 }
 
+/// Den Namen einer vorhandenen Vorlage ändern, ohne die Übungen anzufassen.
+Future<void> showRenameWorkoutDialog(BuildContext context,
+    FitnessStore store, WorkoutTemplate workout) async {
+  var name = workout.name;
+  final newName = await showDialog<String>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) => AlertDialog(
+        title: const Text('Vorlage umbenennen'),
+        content: TextFormField(
+          initialValue: workout.name,
+          autofocus: true,
+          maxLength: 60,
+          textCapitalization: TextCapitalization.sentences,
+          textInputAction: TextInputAction.done,
+          onTapOutside: (_) => FocusScope.of(dialogContext).unfocus(),
+          decoration: const InputDecoration(labelText: 'Name der Vorlage'),
+          onChanged: (value) => setDialogState(() => name = value),
+          onFieldSubmitted: (_) {
+            if (name.trim().isNotEmpty) {
+              Navigator.of(dialogContext).pop(name.trim());
+            }
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton(
+            onPressed: name.trim().isEmpty
+                ? null : () => Navigator.of(dialogContext).pop(name.trim()),
+            child: const Text('Speichern'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (newName == null || newName == workout.name) return;
+  store.saveWorkout(WorkoutTemplate(
+    id: workout.id,
+    name: newName,
+    sport: workout.sport,
+    exercises: workout.exercises,
+    kind: workout.kind,
+  ));
+}
+
 class WorkoutsPage extends StatelessWidget {
   final FitnessStore store;
   final VoidCallback onCreate;
@@ -1299,29 +1365,55 @@ class WorkoutsPage extends StatelessWidget {
               ])),
             PopupMenuButton<String>(tooltip: 'Workout-Optionen',
               onSelected: (choice) {
-                if (choice == 'edit') onEdit(workout);
-                if (choice == 'delete') confirmDelete(context, () => store.deleteWorkout(workout.id));
+                if (choice == 'rename') {
+                  showRenameWorkoutDialog(context, store, workout);
+                } else if (choice == 'edit') {
+                  onEdit(workout);
+                } else if (choice == 'delete') {
+                  confirmDelete(context, () => store.deleteWorkout(workout.id));
+                }
               },
               itemBuilder: (_) => [
-                PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
-                PopupMenuItem(value: 'delete', child: Text('Löschen')),
+                const PopupMenuItem(value: 'rename', child: Text('Umbenennen')),
+                const PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
+                const PopupMenuItem(value: 'delete', child: Text('Löschen')),
               ],
               child: Icon(Icons.more_horiz_rounded, color: muted)),
           ]),
           SizedBox(height: 14),
           Divider(height: 1),
           SizedBox(height: 10),
+          // Übungsname und Leistungsdetails stehen untereinander. Lange Satz-
+          // und Pausenangaben können dadurch nicht die Breite des Namens aufzehren.
           for (final exercise in workout.exercises.take(5))
-            Padding(padding: EdgeInsets.symmetric(vertical: 5), child: Row(children: [
-              Icon(Icons.check_circle_outline_rounded, color: muted, size: 16),
-              SizedBox(width: 9),
-              Expanded(child: Text(exercise.name,
-                style: TextStyle(color: ink, fontWeight: FontWeight.w600, fontSize: 13))),
-              Text(workout.kind == ActivityKind.kilometers
-                  ? '${formatDistanceKm(exercise.distanceKm ?? 0)} km'
-                  : exerciseDescription(exercise),
-                style: TextStyle(color: muted, fontSize: 12)),
-            ])),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(Icons.check_circle_outline_rounded,
+                    color: muted, size: 16)),
+                const SizedBox(width: 9),
+                Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(exercise.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: ink,
+                        fontWeight: FontWeight.w600, fontSize: 13)),
+                    const SizedBox(height: 3),
+                    Text(workout.kind == ActivityKind.kilometers
+                        ? '${formatDistanceKm(exercise.distanceKm ?? 0)} km'
+                        : exerciseDescription(exercise),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      softWrap: true,
+                      style: TextStyle(color: muted, fontSize: 12)),
+                  ],
+                )),
+              ]),
+            ),
           if (workout.exercises.length > 5)
             Padding(padding: EdgeInsets.only(top: 4),
               child: Text('+ ${workout.exercises.length - 5} weitere',
@@ -1382,13 +1474,15 @@ class _ProgressPageState extends State<ProgressPage> {
   double _weightSwipeDistance = 0;
   ExerciseRange get _exerciseRange => widget.store.exerciseChartRange == 'year'
       ? ExerciseRange.year : ExerciseRange.month;
-  ExerciseValueMode _exerciseValueMode = ExerciseValueMode.best;
+  ExerciseValueMode get _exerciseValueMode => switch (widget.store.exerciseChartValueMode) {
+    'average' => ExerciseValueMode.average,
+    'sum' => ExerciseValueMode.sum,
+    _ => ExerciseValueMode.best,
+  };
   bool _exerciseBackVisible = false;
   // Wie beim Gewichtsverlauf folgt das Symbol erst nach der Drehung.
   bool _exerciseIconBackVisible = false;
   double _exerciseSwipeDistance = 0;
-  String? _selectedSport;
-  String? _selectedExercise;
 
   /// Die Karte zeigt vorne den Gewichtsverlauf, hinten die letzten fünf
   /// Messungen. Beide Seiten haben exakt dieselbe Höhe und Breite.
@@ -1612,10 +1706,8 @@ class _ProgressPageState extends State<ProgressPage> {
               )).toList(),
             onChanged: (value) {
               if (value == null) return;
-              setState(() {
-                _selectedSport = value.sport;
-                _selectedExercise = value.exercise;
-              });
+              widget.store.setExerciseChartSelection(
+                sport: value.sport, exercise: value.exercise);
             },
           )),
           if (combinations.isNotEmpty) _flipExerciseButton(),
@@ -1642,11 +1734,11 @@ class _ProgressPageState extends State<ProgressPage> {
             const SizedBox(width: 3),
             Expanded(flex: 3, child: InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: () => setState(() => _exerciseValueMode =
+              onTap: () => widget.store.setExerciseChartValueMode(
                   switch (_exerciseValueMode) {
-                    ExerciseValueMode.best => ExerciseValueMode.average,
-                    ExerciseValueMode.average => ExerciseValueMode.sum,
-                    ExerciseValueMode.sum => ExerciseValueMode.best,
+                    ExerciseValueMode.best => 'average',
+                    ExerciseValueMode.average => 'sum',
+                    ExerciseValueMode.sum => 'best',
                   }),
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 10),
@@ -2146,8 +2238,8 @@ class _ProgressPageState extends State<ProgressPage> {
     ];
     final selectedCombination = combinations.isEmpty ? null
         : combinations.firstWhere(
-            (item) => item.sport == _selectedSport &&
-                item.exercise == _selectedExercise,
+            (item) => item.sport == widget.store.exerciseChartSport &&
+                item.exercise == widget.store.exerciseChartExercise,
             orElse: () => combinations.firstWhere(
               (item) => item.sport == 'Fitness',
               orElse: () => combinations.first));
