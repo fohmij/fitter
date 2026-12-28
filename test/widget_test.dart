@@ -1,30 +1,55 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:fitter/fitness_data.dart';
+import 'package:fitter/fitness_settings.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:fitter/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('Export, preview, cancel and confirm restore in settings',
+      (tester) async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    SharedPreferences.setMockInitialValues({});
+    final store = FitnessStore()..loading = false;
+    Uint8List? bytes;
+    const channel = MethodChannel('fitter/backup');
+    for (final name in ['fitter/interval_timer', 'fitter/challenge_widget']) {
+      tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(MethodChannel(name), (call) async => null);
+    }
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+        (call) async {
+      if (call.method == 'save') {
+        bytes = call.arguments['bytes'] as Uint8List;
+        return true;
+      }
+      return bytes;
+    });
+    await tester.pumpWidget(MaterialApp(home: SettingsPage(store: store)));
+    Future<void> tap(String text) async {
+      final item = find.text(text);
+      await tester.ensureVisible(item);
+      await tester.pumpAndSettle();
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+    }
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    await tap('Backup exportieren');
+    expect(bytes, isNotNull,
+        reason: tester
+            .widgetList<Text>(find.byType(Text))
+            .map((t) => t.data)
+            .join(' '));
+    await tap('Fertig');
+    store.weeklyGoal = 7;
+    await tap('Backup wiederherstellen');
+    await tap('Abbrechen');
+    expect(store.weeklyGoal, 7);
+    await tap('Backup wiederherstellen');
+    await tap('Daten ersetzen');
+    expect(store.weeklyGoal, 3);
   });
 }

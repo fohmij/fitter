@@ -12,6 +12,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        BackupDocuments(this).register(MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fitter/backup"))
         // Synchronisiert die Challenges für Android-Homescreen-Widgets.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fitter/challenge_widget")
             .setMethodCallHandler { call, result ->

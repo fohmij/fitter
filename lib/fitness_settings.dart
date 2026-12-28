@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'fitness_data.dart';
 import 'exercise_chart.dart';
@@ -22,6 +25,119 @@ class _SettingsPageState extends State<SettingsPage> {
   void dispose() {
     _timerExercise.dispose();
     super.dispose();
+  }
+
+  static const _documents = MethodChannel('fitter/backup');
+  bool _backupBusy = false;
+
+  Widget _backupSettings() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text('Datensicherung', style: TextStyle(
+        fontWeight: FontWeight.w800, fontSize: 19)),
+      const SizedBox(height: 12),
+      WhiteCard(child: Column(children: [
+        const Text('Speichere dein Tagebuch und deine Einstellungen z. B. '
+          'im Ordner Dokumente. Die JSON-Datei enthält unverschlüsselte '
+          'Gesundheitsdaten. Laufende Timer werden nicht gesichert.',
+          style: TextStyle(fontSize: 13, height: 1.4)),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.file_upload_outlined),
+          title: const Text('Backup exportieren'),
+          onTap: _backupBusy ? null : () => _backup(export: true),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.restore_rounded),
+          title: const Text('Backup wiederherstellen'),
+          subtitle: const Text('Datei auswählen und Inhalt prüfen'),
+          onTap: _backupBusy ? null : () => _backup(export: false),
+        ),
+        if (_backupBusy) const Text('Datensicherung geöffnet …'),
+      ])),
+    ],
+  );
+
+  Future<void> _backup({required bool export}) async {
+    if (_backupBusy) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _backupBusy = true);
+    final store = widget.store;
+    var failure = export
+        ? 'Backup konnte nicht geprüft werden. Fitter bitte nicht deinstallieren. '
+          'Versuche es erneut im Ordner Dokumente.'
+        : 'Datei konnte nicht gelesen werden. Wähle eine Fitter-JSON-Datei bis 32 MB.';
+    try {
+      if (export) {
+        final raw = await store.createBackup();
+        final backup = FitnessBackup.parse(raw);
+        final stamp = backup.created.toIso8601String().split('.').first.replaceAll(':', '-');
+        final name = 'Fitter-$stamp.json';
+        final saved = await _documents.invokeMethod<bool>('save', {
+          'name': name, 'bytes': utf8.encode(raw),
+        });
+        if (!mounted || saved != true) return;
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            scrollable: true,
+            title: const Text('Backup gespeichert und geprüft'),
+            content: Text('${backup.summary}\n\nBewahre die Datei außerhalb der App auf. '
+              'Kopiere sie vor der Deinstallation am besten zusätzlich auf deinen PC.'),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx),
+              child: const Text('Fertig'))],
+          ),
+        );
+      } else {
+        final bytes = await _documents.invokeMethod<Uint8List>('open');
+        if (!mounted || bytes == null) return;
+        failure = 'Die Datei ist beschädigt oder kein unterstütztes Fitter-Backup. '
+            'Es wurden keine Daten geändert.';
+        final backup = FitnessBackup.parse(utf8.decode(bytes));
+        final local = MaterialLocalizations.of(context);
+        final date = local.formatFullDate(backup.created);
+        final time = local.formatTimeOfDay(TimeOfDay.fromDateTime(backup.created),
+            alwaysUse24HourFormat: true);
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            scrollable: true,
+            title: const Text('Backup wiederherstellen?'),
+            content: Text('$date, $time\n\n${backup.summary}\n\n'
+              'Alle aktuellen Einträge und Einstellungen werden durch '
+              'dieses Backup ersetzt. Das lässt sich nicht rückgängig machen.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx),
+                child: const Text('Abbrechen')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Daten ersetzen')),
+            ],
+          ),
+        );
+        if (!mounted || confirmed != true) return;
+        failure = 'Wiederherstellung fehlgeschlagen. Bitte versuche es erneut.';
+        await store.restoreBackup(backup);
+        if (!mounted) return;
+        _timerExercise.text = store.intervalAutoLogExercise;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Backup wiederhergestellt.')));
+      }
+    } catch (error) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Datensicherung'),
+          content: Text(error is StateError ? error.message : failure),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'))],
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _backupBusy = false);
+    }
   }
 
   Widget _timerSettings() {
@@ -313,7 +429,9 @@ class _SettingsPageState extends State<SettingsPage> {
     animation: widget.store,
     builder: (context, _) {
       final store = widget.store;
-      return Scaffold(
+      return PopScope(
+      canPop: !_backupBusy,
+      child: AbsorbPointer(absorbing: _backupBusy, child: Scaffold(
       appBar: AppBar(title: const Text('Einstellungen')),
       body: Center(child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
@@ -348,6 +466,10 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ])),
           const SizedBox(height: 27),
+          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
+            _backupSettings(),
+            const SizedBox(height: 27),
+          ],
           if (!widget.focusTimerSettings) ...[
             _timerSettings(),
             const SizedBox(height: 27),
@@ -413,7 +535,7 @@ class _SettingsPageState extends State<SettingsPage> {
             style: TextStyle(color: muted, fontSize: 12))),
         ]),
       )),
-    );
+    )));
     },
   );
 }

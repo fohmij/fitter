@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'dart:async';
 import 'health_connect_sync.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+part 'fitness_backup.dart';
 
 /// Zeigt Kilometer ohne künstliches Runden auf eine Nachkommastelle an.
 String formatDistanceKm(double km) {
@@ -406,121 +409,164 @@ class FitnessStore extends ChangeNotifier {
     ...customSports,
   ];
 
+  void _applyData(Map<String, dynamic> j) {
+    weeklyGoal = ((j['weeklyGoal'] as num?)?.toInt() ?? 3).clamp(1, 7).toInt();
+    if (j['durationQuickOptions'] is List) {
+      durationQuickOptions = (j['durationQuickOptions'] as List)
+          .whereType<num>().map((v) => v.toInt())
+          .where((s) => s > 0 && s <= 35999999)
+          .toSet().take(12).toList();
+    }
+    intervalAutoLogEnabled = j['intervalAutoLogEnabled'] == true;
+    intervalAutoLogSport = (j['intervalAutoLogSport'] as String?)?.trim();
+    intervalAutoLogExercise = (j['intervalAutoLogExercise'] as String?)
+        ?.trim().isNotEmpty == true
+        ? (j['intervalAutoLogExercise'] as String).trim()
+        : 'Intervalltraining';
+    weightStartKg = (j['weightStartKg'] as num?)?.toDouble();
+    weightGoalKg = (j['weightGoalKg'] as num?)?.toDouble();
+    weightAxisMinKg = (j['weightAxisMinKg'] as num?)?.toInt();
+    weightAxisMaxKg = (j['weightAxisMaxKg'] as num?)?.toInt();
+    final savedWeightTimes = (j['weightChartTimeFilter'] is List)
+        ? (j['weightChartTimeFilter'] as List).whereType<String>().toSet()
+        : <String>{};
+    weightChartTimeFilter = WeightTimeOfDay.values
+        .where((time) => savedWeightTimes.contains(time.name)).toSet();
+    exerciseChartRange = j['exerciseChartRange'] == 'year' ? 'year' : 'month';
+    final storedValueMode = j['exerciseChartValueMode'];
+    exerciseChartValueMode = storedValueMode == 'average' || storedValueMode == 'sum'
+        ? storedValueMode as String : 'best';
+    final storedSport = j['exerciseChartSport'];
+    final storedExercise = j['exerciseChartExercise'];
+    exerciseChartSport = storedSport is String && storedSport.trim().isNotEmpty
+        ? storedSport : null;
+    exerciseChartExercise = storedExercise is String && storedExercise.trim().isNotEmpty
+        ? storedExercise : null;
+    if (weightAxisMinKg == null || weightAxisMaxKg == null ||
+        weightAxisMinKg! >= weightAxisMaxKg!) {
+      weightAxisMinKg = null;
+      weightAxisMaxKg = null;
+    }
+    healthConnectEnabled = j['healthConnectEnabled'] == true;
+    healthExcludedBikeDays = (j['healthExcludedBikeDays'] as List? ?? [])
+        .whereType<String>().toSet();
+    healthStepsPerDay = (j['healthStepsPerDay'] is Map)
+        ? (j['healthStepsPerDay'] as Map).map<String, int>((key, value) =>
+            MapEntry(key.toString(), (value as num).toInt()))
+        : <String, int>{};
+    healthLastSyncAt = DateTime.tryParse(
+      j['healthLastSyncAt'] as String? ?? '');
+    hiddenProgressSections = (j['hiddenProgressSections'] as List? ?? [])
+        .whereType<String>()
+        .where(defaultProgressSectionOrder.contains).toSet();
+    final savedSections = (j['progressSectionOrder'] as List<dynamic>? ?? [])
+        .whereType<String>()
+        .where(defaultProgressSectionOrder.contains)
+        .toSet().toList();
+    // Den neuen Challenge-Bereich bei bestehenden Anordnungen direkt
+    // hinter Übungen einsetzen, die übrige Reihenfolge beibehalten.
+    if (savedSections.isNotEmpty && !savedSections.contains('challenges')) {
+      final exerciseIndex = savedSections.indexOf('exercises');
+      savedSections.insert(exerciseIndex < 0
+          ? savedSections.length : exerciseIndex + 1, 'challenges');
+    }
+    // Den neuen Schritt-Bereich bei bestehenden Nutzern nach 'Deine Woche'
+    // einfügen, ohne die selbst festgelegte Reihenfolge zurückzusetzen.
+    if (savedSections.isNotEmpty && !savedSections.contains('steps')) {
+      final weekIndex = savedSections.indexOf('week');
+      savedSections.insert(weekIndex < 0 ? savedSections.length
+          : weekIndex + 1, 'steps');
+    }
+    progressSectionOrder = [
+      ...savedSections,
+      ...defaultProgressSectionOrder.where((id) => !savedSections.contains(id)),
+    ];
+    // Alte Light-/Dark-Einstellung übernehmen, wenn noch kein Dropdown-Wert existiert.
+    appearance = switch (j['appearance']) {
+      'light' => AppAppearance.light,
+      'dark' => AppAppearance.dark,
+      'system' => AppAppearance.system,
+      _ => j.containsKey('darkMode')
+          ? (j['darkMode'] == true ? AppAppearance.dark : AppAppearance.light)
+          : AppAppearance.system,
+    };
+    disabledDefaultSports = (j['disabledDefaultSports'] as List<dynamic>? ?? [])
+        .whereType<String>()
+        .where((s) => defaultSports.contains(s))
+        .toSet().toList();
+    customSports = (j['customSports'] as List<dynamic>? ?? [])
+        .whereType<String>()
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty && !defaultSports.any((d) => d.toLowerCase() == s.toLowerCase()))
+        .toSet().toList();
+    activities = (j['activities'] as List<dynamic>? ?? [])
+        .map((e) => SportEntry.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+    weights = (j['weights'] as List<dynamic>? ?? [])
+        .map((e) => WeightEntry.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+    records = (j['records'] as List<dynamic>? ?? [])
+        .map((e) => PersonalRecord.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+    workouts = (j['workouts'] as List<dynamic>? ?? [])
+        .map((e) => WorkoutTemplate.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+    challenges = (j['challenges'] as List<dynamic>? ?? [])
+        .map((e) => ChallengeEntry.fromJson(Map<String, dynamic>.from(e as Map)))
+        .where((challenge) => challenge.durationMinutes > 0 && challenge.title.trim().isNotEmpty)
+        .toList();
+    // Einmalige Übernahme alter Sportarten. Nach einem expliziten Entfernen
+    // dürfen sie bei späteren Starts NICHT wieder automatisch erscheinen.
+    if (!j.containsKey('customSports')) {
+      for (final sport in [...activities.map((e) => e.sport), ...workouts.map((e) => e.sport)]) {
+        if (!availableSports.any((s) => s.toLowerCase() == sport.toLowerCase())) {
+          customSports.add(sport);
+        }
+      }
+    }
+  }
+
+  bool _restoring = false;
+
+  Future<String> createBackup() async {
+    if (loading || loadError != null || _restoring || healthSyncBusy ||
+        _importingIntervalSessions) {
+      throw StateError('Daten noch nicht bereit. Bitte erneut versuchen.');
+    }
+    await importCompletedIntervalSessions();
+    final prefs = await SharedPreferences.getInstance();
+    return FitnessBackup._encode(_snapshot(), prefs);
+  }
+
+  Future<void> restoreBackup(FitnessBackup backup) async {
+    if (loading || _restoring || healthSyncBusy || _importingIntervalSessions) {
+      throw StateError('Synchronisierung läuft. Bitte erneut versuchen.');
+    }
+    _restoring = true;
+    try {
+      await _pendingWrite;
+      final prefs = await SharedPreferences.getInstance();
+      final previous = FitnessBackup._readTimer(prefs);
+      try {
+        await FitnessBackup._writeTimer(prefs, backup._timer);
+        await _preferences.setString(_key, jsonEncode(backup._data));
+      } catch (_) {
+        await FitnessBackup._writeTimer(prefs, previous);
+        rethrow;
+      }
+      _applyData(backup._data);
+      loadError = null;
+      healthSyncMessage = null;
+      _lastWriteSucceeded = true;
+      notifyListeners();
+      await _syncChallengeWidgets();
+    } finally {
+      _restoring = false;
+    }
+  }
+
   Future<void> load() async {
     try {
       final raw = await _preferences.getString(_key);
       if (raw != null) {
         final j = jsonDecode(raw) as Map<String, dynamic>;
-        weeklyGoal = ((j['weeklyGoal'] as num?)?.toInt() ?? 3).clamp(1, 7).toInt();
-        if (j['durationQuickOptions'] is List) {
-          durationQuickOptions = (j['durationQuickOptions'] as List)
-              .whereType<num>().map((v) => v.toInt())
-              .where((s) => s > 0 && s <= 35999999)
-              .toSet().take(12).toList();
-        }
-        intervalAutoLogEnabled = j['intervalAutoLogEnabled'] == true;
-        intervalAutoLogSport = (j['intervalAutoLogSport'] as String?)?.trim();
-        intervalAutoLogExercise = (j['intervalAutoLogExercise'] as String?)
-            ?.trim().isNotEmpty == true
-            ? (j['intervalAutoLogExercise'] as String).trim()
-            : 'Intervalltraining';
-        weightStartKg = (j['weightStartKg'] as num?)?.toDouble();
-        weightGoalKg = (j['weightGoalKg'] as num?)?.toDouble();
-        weightAxisMinKg = (j['weightAxisMinKg'] as num?)?.toInt();
-        weightAxisMaxKg = (j['weightAxisMaxKg'] as num?)?.toInt();
-        final savedWeightTimes = (j['weightChartTimeFilter'] is List)
-            ? (j['weightChartTimeFilter'] as List).whereType<String>().toSet()
-            : <String>{};
-        weightChartTimeFilter = WeightTimeOfDay.values
-            .where((time) => savedWeightTimes.contains(time.name)).toSet();
-        exerciseChartRange = j['exerciseChartRange'] == 'year' ? 'year' : 'month';
-        final storedValueMode = j['exerciseChartValueMode'];
-        exerciseChartValueMode = storedValueMode == 'average' || storedValueMode == 'sum'
-            ? storedValueMode as String : 'best';
-        final storedSport = j['exerciseChartSport'];
-        final storedExercise = j['exerciseChartExercise'];
-        exerciseChartSport = storedSport is String && storedSport.trim().isNotEmpty
-            ? storedSport : null;
-        exerciseChartExercise = storedExercise is String && storedExercise.trim().isNotEmpty
-            ? storedExercise : null;
-        if (weightAxisMinKg == null || weightAxisMaxKg == null ||
-            weightAxisMinKg! >= weightAxisMaxKg!) {
-          weightAxisMinKg = null;
-          weightAxisMaxKg = null;
-        }
-        healthConnectEnabled = j['healthConnectEnabled'] == true;
-        healthExcludedBikeDays = (j['healthExcludedBikeDays'] as List? ?? [])
-            .whereType<String>().toSet();
-        healthStepsPerDay = (j['healthStepsPerDay'] is Map)
-            ? (j['healthStepsPerDay'] as Map).map<String, int>((key, value) =>
-                MapEntry(key.toString(), (value as num).toInt()))
-            : <String, int>{};
-        healthLastSyncAt = DateTime.tryParse(
-          j['healthLastSyncAt'] as String? ?? '');
-        hiddenProgressSections = (j['hiddenProgressSections'] as List? ?? [])
-            .whereType<String>()
-            .where(defaultProgressSectionOrder.contains).toSet();
-        final savedSections = (j['progressSectionOrder'] as List<dynamic>? ?? [])
-            .whereType<String>()
-            .where(defaultProgressSectionOrder.contains)
-            .toSet().toList();
-        // Den neuen Challenge-Bereich bei bestehenden Anordnungen direkt
-        // hinter Übungen einsetzen, die übrige Reihenfolge beibehalten.
-        if (savedSections.isNotEmpty && !savedSections.contains('challenges')) {
-          final exerciseIndex = savedSections.indexOf('exercises');
-          savedSections.insert(exerciseIndex < 0
-              ? savedSections.length : exerciseIndex + 1, 'challenges');
-        }
-        // Den neuen Schritt-Bereich bei bestehenden Nutzern nach 'Deine Woche'
-        // einfügen, ohne die selbst festgelegte Reihenfolge zurückzusetzen.
-        if (savedSections.isNotEmpty && !savedSections.contains('steps')) {
-          final weekIndex = savedSections.indexOf('week');
-          savedSections.insert(weekIndex < 0 ? savedSections.length
-              : weekIndex + 1, 'steps');
-        }
-        progressSectionOrder = [
-          ...savedSections,
-          ...defaultProgressSectionOrder.where((id) => !savedSections.contains(id)),
-        ];
-        // Alte Light-/Dark-Einstellung übernehmen, wenn noch kein Dropdown-Wert existiert.
-        appearance = switch (j['appearance']) {
-          'light' => AppAppearance.light,
-          'dark' => AppAppearance.dark,
-          'system' => AppAppearance.system,
-          _ => j.containsKey('darkMode')
-              ? (j['darkMode'] == true ? AppAppearance.dark : AppAppearance.light)
-              : AppAppearance.system,
-        };
-        disabledDefaultSports = (j['disabledDefaultSports'] as List<dynamic>? ?? [])
-            .whereType<String>()
-            .where((s) => defaultSports.contains(s))
-            .toSet().toList();
-        customSports = (j['customSports'] as List<dynamic>? ?? [])
-            .whereType<String>()
-            .map((s) => s.trim())
-            .where((s) => s.isNotEmpty && !defaultSports.any((d) => d.toLowerCase() == s.toLowerCase()))
-            .toSet().toList();
-        activities = (j['activities'] as List<dynamic>? ?? [])
-            .map((e) => SportEntry.fromJson(Map<String, dynamic>.from(e as Map))).toList();
-        weights = (j['weights'] as List<dynamic>? ?? [])
-            .map((e) => WeightEntry.fromJson(Map<String, dynamic>.from(e as Map))).toList();
-        records = (j['records'] as List<dynamic>? ?? [])
-            .map((e) => PersonalRecord.fromJson(Map<String, dynamic>.from(e as Map))).toList();
-        workouts = (j['workouts'] as List<dynamic>? ?? [])
-            .map((e) => WorkoutTemplate.fromJson(Map<String, dynamic>.from(e as Map))).toList();
-        challenges = (j['challenges'] as List<dynamic>? ?? [])
-            .map((e) => ChallengeEntry.fromJson(Map<String, dynamic>.from(e as Map)))
-            .where((challenge) => challenge.durationMinutes > 0 && challenge.title.trim().isNotEmpty)
-            .toList();
-        // Einmalige Übernahme alter Sportarten. Nach einem expliziten Entfernen
-        // dürfen sie bei späteren Starts NICHT wieder automatisch erscheinen.
-        if (!j.containsKey('customSports')) {
-          for (final sport in [...activities.map((e) => e.sport), ...workouts.map((e) => e.sport)]) {
-            if (!availableSports.any((s) => s.toLowerCase() == sport.toLowerCase())) {
-              customSports.add(sport);
-            }
-          }
-        }
+        _applyData(j);
       }
     } catch (e) {
       loadError = 'Daten konnten nicht geladen werden: $e';
@@ -537,9 +583,7 @@ class FitnessStore extends ChangeNotifier {
     }
   }
 
-  void _commit() {
-    notifyListeners();
-    final payload = jsonEncode({
+  Map<String, dynamic> _snapshot() => {
       'weeklyGoal': weeklyGoal,
       'durationQuickOptions': durationQuickOptions,
       'intervalAutoLogEnabled': intervalAutoLogEnabled,
@@ -568,7 +612,11 @@ class FitnessStore extends ChangeNotifier {
       'records': records.map((e) => e.toJson()).toList(),
       'workouts': workouts.map((e) => e.toJson()).toList(),
       'challenges': challenges.map((e) => e.toJson()).toList(),
-    });
+    };
+
+  void _commit() {
+    notifyListeners();
+    final payload = jsonEncode(_snapshot());
     _pendingWrite = _pendingWrite.then((_) async {
       try {
         await _preferences.setString(_key, payload);
@@ -597,7 +645,7 @@ class FitnessStore extends ChangeNotifier {
   /// Die ID ist stabil: wiederholtes Importieren legt keine Duplikate an.
   /// Erst nach dem Schreiben der Fitness-Daten wird der native Eintrag quittiert.
   Future<void> importCompletedIntervalSessions() async {
-    if (loading || _importingIntervalSessions || kIsWeb ||
+    if (_restoring || loading || _importingIntervalSessions || kIsWeb ||
         defaultTargetPlatform != TargetPlatform.android) return;
     _importingIntervalSessions = true;
     try {
@@ -764,7 +812,7 @@ class FitnessStore extends ChangeNotifier {
   /// Synchronisierung beim Start/Fortsetzen mit 15-Minuten-Abstand.
   /// Manuell geänderte Aktivitäten werden nicht angefasst.
   Future<void> syncHealthConnect({bool force = false}) async {
-    if (loading || !healthConnectEnabled || healthSyncBusy || kIsWeb ||
+    if (_restoring || loading || !healthConnectEnabled || healthSyncBusy || kIsWeb ||
         defaultTargetPlatform != TargetPlatform.android) return;
     if (!force && healthLastSyncAt != null &&
         DateTime.now().difference(healthLastSyncAt!) <
