@@ -2,6 +2,14 @@
 
 Ein lokales Sporttagebuch mit minimalistischem Design in Rot, Weiß und Grau.
 
+## Download (Android)
+
+Die jeweils aktuellste signierte Android-APK steht über GitHub Releases zum Download bereit:
+
+- **Neueste Version herunterladen:** https://github.com/fohmij/fitter/releases/latest
+
+Lade dort die Datei `fitter-v*.apk` auf dein Android-Gerät herunter und installiere sie direkt.
+
 ## In ein bestehendes Flutter-Defaultprojekt einbauen
 
 1. Die sechs Dart-Dateien aus dem Ordner `lib/` in den `lib/`-Ordner deines Flutter-Projekts kopieren (dabei `main.dart` ersetzen).
