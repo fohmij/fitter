@@ -51,10 +51,31 @@ class FitnessShell extends StatefulWidget {
   State<FitnessShell> createState() => _FitnessShellState();
 }
 
-class _FitnessShellState extends State<FitnessShell> {
+class _FitnessShellState extends State<FitnessShell>
+    with SingleTickerProviderStateMixin {
   late int _tab = widget.store.startTab.tabIndex;
   late bool _initialTabApplied = !widget.store.loading;
   bool _trackMenuOpen = false;
+  late final AnimationController _trackMenuController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 210),
+    reverseDuration: const Duration(milliseconds: 150),
+  );
+  late final CurvedAnimation _weightFabAnim = CurvedAnimation(
+    parent: _trackMenuController,
+    curve: const Interval(0.0, 0.65, curve: Curves.easeOutCubic),
+    reverseCurve: const Interval(0.0, 0.65, curve: Curves.easeInCubic),
+  );
+  late final CurvedAnimation _timerFabAnim = CurvedAnimation(
+    parent: _trackMenuController,
+    curve: const Interval(0.15, 0.82, curve: Curves.easeOutCubic),
+    reverseCurve: const Interval(0.15, 0.82, curve: Curves.easeInCubic),
+  );
+  late final CurvedAnimation _closeFabAnim = CurvedAnimation(
+    parent: _trackMenuController,
+    curve: const Interval(0.30, 1.0, curve: Curves.easeOutCubic),
+    reverseCurve: const Interval(0.30, 1.0, curve: Curves.easeInCubic),
+  );
   bool _editingProgressSections = false;
   int _progressWeightFocusRequest = 0;
   DateTime _selectedDate = dayOnly(DateTime.now());
@@ -81,7 +102,28 @@ class _FitnessShellState extends State<FitnessShell> {
   @override
   void dispose() {
     widget.store.removeListener(_syncInitialTab);
+    _closeFabAnim.dispose();
+    _timerFabAnim.dispose();
+    _weightFabAnim.dispose();
+    _trackMenuController.dispose();
     super.dispose();
+  }
+
+  void _openTrackMenu() {
+    if (_trackMenuOpen) return;
+    setState(() => _trackMenuOpen = true);
+    _trackMenuController.forward();
+  }
+
+  void _closeTrackMenu({bool immediate = false}) {
+    if (immediate) {
+      _trackMenuController.value = 0;
+      if (_trackMenuOpen) setState(() => _trackMenuOpen = false);
+      return;
+    }
+    if (!_trackMenuOpen && _trackMenuController.isDismissed) return;
+    setState(() => _trackMenuOpen = false);
+    _trackMenuController.reverse();
   }
 
   void _syncInitialTab() {
@@ -89,6 +131,7 @@ class _FitnessShellState extends State<FitnessShell> {
     _initialTabApplied = true;
     final startIndex = widget.store.startTab.tabIndex;
     if (_tab != startIndex && mounted) {
+      _trackMenuController.value = 0;
       setState(() {
         _tab = startIndex;
         _trackMenuOpen = false;
@@ -97,6 +140,7 @@ class _FitnessShellState extends State<FitnessShell> {
   }
 
   void _openCalendarToday() {
+    _trackMenuController.value = 0;
     setState(() {
       _tab = 1;
       _trackMenuOpen = false;
@@ -114,6 +158,7 @@ class _FitnessShellState extends State<FitnessShell> {
     final savedDay = await showSportForm(context, widget.store,
         initialDate: dayOnly(DateTime.now()));
     if (!mounted || savedDay == null) return;
+    _trackMenuController.value = 0;
     setState(() {
       _tab = 1;
       _trackMenuOpen = false;
@@ -132,6 +177,7 @@ class _FitnessShellState extends State<FitnessShell> {
     if (widget.store.hiddenProgressSections.contains('weight')) {
       widget.store.setProgressSectionVisible('weight', visible: true);
     }
+    _trackMenuController.value = 0;
     setState(() {
       _tab = 0;
       _trackMenuOpen = false;
@@ -181,60 +227,100 @@ class _FitnessShellState extends State<FitnessShell> {
     );
   }
 
+  Widget _animatedTrackMenuItem(Animation<double> animation, Widget child) =>
+      FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.35),
+            end: Offset.zero,
+          ).animate(animation),
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.88, end: 1.0).animate(animation),
+            alignment: Alignment.bottomRight,
+            child: child,
+          ),
+        ),
+      );
+
   Widget _buildTrackSpeedDial() {
     return IntrinsicWidth(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_trackMenuOpen) ...[
-            Align(
-              alignment: Alignment.centerRight,
-              child: FloatingActionButton.small(
-                key: const Key('track-close-fab'),
-                heroTag: 'track-close-fab',
-                tooltip: 'Auswahl schließen',
-                onPressed: () => setState(() => _trackMenuOpen = false),
-                backgroundColor: cardColor,
-                foregroundColor: ink,
-                elevation: 3,
-                child: const Icon(Icons.close_rounded),
-              ),
-            ),
-            const SizedBox(height: 10),
-            FloatingActionButton.extended(
-              key: const Key('track-timer-fab'),
-              heroTag: 'track-timer-fab',
-              tooltip: 'Intervalltimer öffnen',
-              onPressed: () {
-                setState(() => _trackMenuOpen = false);
-                _openIntervalTimer(closeOnStart: true);
-              },
-              backgroundColor: cardColor,
-              foregroundColor: ink,
-              elevation: 3,
-              icon: const Icon(Icons.timer_outlined, color: accent),
-              label: const Text('Timer',
-                style: TextStyle(fontWeight: FontWeight.w800)),
-            ),
-            const SizedBox(height: 12),
-            FloatingActionButton.extended(
-              key: const Key('track-weight-fab'),
-              heroTag: 'track-weight-fab',
-              tooltip: 'Gewicht eintragen',
-              onPressed: () {
-                setState(() => _trackMenuOpen = false);
-                _addWeightFromTrack();
-              },
-              backgroundColor: cardColor,
-              foregroundColor: ink,
-              elevation: 3,
-              icon: const Icon(Icons.monitor_weight_outlined, color: accent),
-              label: const Text('Gewicht',
-                style: TextStyle(fontWeight: FontWeight.w800)),
-            ),
-            const SizedBox(height: 12),
-          ],
+          AnimatedBuilder(
+            animation: _trackMenuController,
+            builder: (context, _) {
+              if (!_trackMenuOpen && _trackMenuController.isDismissed) {
+                return const SizedBox.shrink();
+              }
+              return IgnorePointer(
+                ignoring: !_trackMenuOpen,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _animatedTrackMenuItem(
+                      _closeFabAnim,
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FloatingActionButton.small(
+                          key: const Key('track-close-fab'),
+                          heroTag: 'track-close-fab',
+                          tooltip: 'Auswahl schließen',
+                          onPressed: _closeTrackMenu,
+                          backgroundColor: cardColor,
+                          foregroundColor: ink,
+                          elevation: 3,
+                          child: const Icon(Icons.close_rounded),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _animatedTrackMenuItem(
+                      _timerFabAnim,
+                      FloatingActionButton.extended(
+                        key: const Key('track-timer-fab'),
+                        heroTag: 'track-timer-fab',
+                        tooltip: 'Intervalltimer öffnen',
+                        onPressed: () {
+                          _closeTrackMenu();
+                          _openIntervalTimer(closeOnStart: true);
+                        },
+                        backgroundColor: cardColor,
+                        foregroundColor: ink,
+                        elevation: 3,
+                        icon: const Icon(Icons.timer_outlined, color: accent),
+                        label: const Text('Timer',
+                          style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _animatedTrackMenuItem(
+                      _weightFabAnim,
+                      FloatingActionButton.extended(
+                        key: const Key('track-weight-fab'),
+                        heroTag: 'track-weight-fab',
+                        tooltip: 'Gewicht eintragen',
+                        onPressed: () {
+                          _closeTrackMenu();
+                          _addWeightFromTrack();
+                        },
+                        backgroundColor: cardColor,
+                        foregroundColor: ink,
+                        elevation: 3,
+                        icon: const Icon(Icons.monitor_weight_outlined, color: accent),
+                        label: const Text('Gewicht',
+                          style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              );
+            },
+          ),
           // „Sport“ liegt exakt an derselben Stelle und mit derselben Breite
           // wie zuvor „Aktivität“, damit man ohne Daumenwechsel doppelt tippen kann.
           FloatingActionButton.extended(
@@ -245,10 +331,10 @@ class _FitnessShellState extends State<FitnessShell> {
                 : 'Auswahl zum Eintragen öffnen',
             onPressed: () {
               if (_trackMenuOpen) {
-                setState(() => _trackMenuOpen = false);
+                _closeTrackMenu();
                 _addActivityForToday();
               } else {
-                setState(() => _trackMenuOpen = true);
+                _openTrackMenu();
               }
             },
             backgroundColor: accent,
@@ -347,7 +433,7 @@ class _FitnessShellState extends State<FitnessShell> {
               ),
             IconButton(tooltip: 'Einstellungen', icon: Icon(Icons.settings_outlined),
               onPressed: () {
-                if (_trackMenuOpen) setState(() => _trackMenuOpen = false);
+                _closeTrackMenu(immediate: true);
                 Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => SettingsPage(store: widget.store)));
               }),
@@ -362,8 +448,8 @@ class _FitnessShellState extends State<FitnessShell> {
                 child: GestureDetector(
                   key: const Key('track-fab-backdrop'),
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => _trackMenuOpen = false),
-                  child: ColoredBox(color: Colors.black.withValues(alpha: 0.08)),
+                  onTap: _closeTrackMenu,
+                  child: const ColoredBox(color: Colors.transparent),
                 ),
               ),
           ],
@@ -395,6 +481,7 @@ class _FitnessShellState extends State<FitnessShell> {
             if (i == 1) {
               _openCalendarToday();
             } else {
+              _trackMenuController.value = 0;
               setState(() {
                 _tab = i;
                 _trackMenuOpen = false;
