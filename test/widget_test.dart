@@ -122,21 +122,33 @@ void main() {
     expect(activityFab, findsOneWidget);
     final activityRect = tester.getRect(activityFab);
 
-    // Ein Tap öffnet den vertikalen Stapel mit Sport exakt an derselben Stelle.
+    // Ein Tap öffnet den vertikalen Stapel mit Sport exakt an derselben Stelle
+    // und einem X-Button ganz oben zum Schließen.
     await tester.tap(activityFab);
     await tester.pumpAndSettle();
     final sportFab = find.byKey(const Key('track-sport-fab'));
     final weightFab = find.byKey(const Key('track-weight-fab'));
     final timerFab = find.byKey(const Key('track-timer-fab'));
+    final closeFab = find.byKey(const Key('track-close-fab'));
     expect(sportFab, findsOneWidget);
     expect(weightFab, findsOneWidget);
     expect(timerFab, findsOneWidget);
+    expect(closeFab, findsOneWidget);
     expect(tester.getRect(sportFab), activityRect);
     expect(tester.getRect(weightFab).bottom, lessThan(tester.getRect(sportFab).top));
     expect(tester.getRect(timerFab).bottom, lessThan(tester.getRect(weightFab).top));
+    expect(tester.getRect(closeFab).bottom, lessThan(tester.getRect(timerFab).top));
 
-    // Timer öffnen und starten -> Sheet schließt, Nutzer bleibt auf Tracken.
-    await tester.tap(timerFab);
+    // X-Button ganz oben schließt den Stapel wieder.
+    await tester.tap(closeFab);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('track-activity-fab')), findsOneWidget);
+    expect(closeFab, findsNothing);
+
+    // Wieder öffnen und Timer starten -> Sheet schließt, Nutzer bleibt auf Tracken.
+    await tester.tap(find.byKey(const Key('track-activity-fab')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('track-timer-fab')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Starten'));
     await tester.pumpAndSettle();

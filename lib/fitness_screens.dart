@@ -188,6 +188,20 @@ class _FitnessShellState extends State<FitnessShell> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_trackMenuOpen) ...[
+            Align(
+              alignment: Alignment.centerRight,
+              child: FloatingActionButton.small(
+                key: const Key('track-close-fab'),
+                heroTag: 'track-close-fab',
+                tooltip: 'Auswahl schließen',
+                onPressed: () => setState(() => _trackMenuOpen = false),
+                backgroundColor: cardColor,
+                foregroundColor: ink,
+                elevation: 3,
+                child: const Icon(Icons.close_rounded),
+              ),
+            ),
+            const SizedBox(height: 10),
             FloatingActionButton.extended(
               key: const Key('track-timer-fab'),
               heroTag: 'track-timer-fab',
@@ -349,25 +363,31 @@ class _FitnessShellState extends State<FitnessShell> {
                   key: const Key('track-fab-backdrop'),
                   behavior: HitTestBehavior.opaque,
                   onTap: () => setState(() => _trackMenuOpen = false),
-                  child: ColoredBox(color: Colors.black.withValues(alpha: 0.25)),
+                  child: ColoredBox(color: Colors.black.withValues(alpha: 0.08)),
                 ),
               ),
           ],
         ),
-        floatingActionButton: _tab == 1
-          ? _buildTrackSpeedDial()
-          : _tab == 2 ? FloatingActionButton.extended(
-              key: const Key('workout-timer-fab'),
-              heroTag: 'workout-timer-fab',
-              tooltip: 'Intervalltimer öffnen',
-              onPressed: _openIntervalTimer,
-              backgroundColor: accent,
-              foregroundColor: Colors.white,
-              elevation: 2,
-              icon: const Icon(Icons.timer_outlined),
-              label: const Text('Timer',
-                style: TextStyle(fontWeight: FontWeight.w800)),
-            ) : null,
+        // Konstanter Key verhindert die Standard-Dreh-/Skalier-Animation des
+        // Scaffolds beim Tab-Wechsel, sodass der FAB auf „Tracken“ sofort da ist.
+        floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
+        floatingActionButton: KeyedSubtree(
+          key: const Key('shell-fab-slot'),
+          child: _tab == 1
+            ? _buildTrackSpeedDial()
+            : _tab == 2 ? FloatingActionButton.extended(
+                key: const Key('workout-timer-fab'),
+                heroTag: 'workout-timer-fab',
+                tooltip: 'Intervalltimer öffnen',
+                onPressed: _openIntervalTimer,
+                backgroundColor: accent,
+                foregroundColor: Colors.white,
+                elevation: 2,
+                icon: const Icon(Icons.timer_outlined),
+                label: const Text('Timer',
+                  style: TextStyle(fontWeight: FontWeight.w800)),
+              ) : const SizedBox.shrink(),
+        ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _tab, backgroundColor: cardColor, indicatorColor: softBlue,
           elevation: 0, height: 68,
