@@ -1,12 +1,61 @@
 import 'package:fitter/fitness_data.dart';
 import 'package:fitter/fitness_screens.dart';
 import 'package:fitter/fitness_settings.dart';
+import 'package:fitter/health_connect_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+class _FakeHealthConnectReader extends HealthConnectReader {
+  HealthAccessStatus access;
+  HealthAccessStatus? accessAfterRequest;
+  int requestCalls = 0;
+  int readCalls = 0;
+  int stepsTodayValue;
+
+  _FakeHealthConnectReader({
+    this.access = const HealthAccessStatus(steps: true, workouts: true),
+    this.accessAfterRequest,
+    this.stepsTodayValue = 4321,
+  });
+
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<HealthAccessStatus> checkAccess() async => access;
+
+  @override
+  Future<bool> requestAccess() async {
+    requestCalls++;
+    if (accessAfterRequest != null) {
+      access = accessAfterRequest!;
+    }
+    return access.hasAny;
+  }
+
+  @override
+  Future<HealthDailySnapshot> readRecent({
+    int days = 30,
+    HealthAccessStatus? access,
+  }) async {
+    readCalls++;
+    final today = dayOnly(DateTime.now());
+    final effective = access ?? this.access;
+    return HealthDailySnapshot(
+      steps: effective.steps ? {today: stepsTodayValue} : const {},
+      cycling: const {},
+      startDay: today.subtract(Duration(days: days - 1)),
+      endDay: today,
+      ridesWithoutDistance: 0,
+      stepsSynced: effective.steps,
+      workoutsSynced: effective.workouts,
+    );
+  }
+}
 
 void _setupMocks(WidgetTester tester, {
   Future<Object?> Function(MethodCall call)? timerHandler,
@@ -239,5 +288,46 @@ void main() {
     await tester.scrollUntilVisible(laufenCard, 150);
     expect(laufenCard, findsOneWidget);
     expect(tester.getTopLeft(fitnessCard).dy, lessThan(tester.getTopLeft(laufenCard).dy));
+  });
+
+  testWidgets('Health Connect manual sync recovers missing permissions and Tracken Heute triggers forced sync',
+      (tester) async {
+    _setupMocks(tester);
+    final reader = _FakeHealthConnectReader(
+      access: const HealthAccessStatus(steps: false, workouts: false),
+      accessAfterRequest: const HealthAccessStatus(steps: true, workouts: true),
+      stepsTodayValue: 5120,
+    );
+    final store = FitnessStore(healthReader: reader)
+      ..loading = false
+      ..healthConnectEnabled = true;
+
+    // 1. In den Einstellungen auf „Jetzt synchronisieren“ tippen -> fragt fehlende
+    // Berechtigungen neu an und synchronisiert danach direkt.
+    await tester.pumpWidget(MaterialApp(home: SettingsPage(store: store)));
+    await tester.scrollUntilVisible(find.text('Schritte & Radfahren'), 150);
+    await tester.ensureVisible(find.text('Schritte & Radfahren'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Schritte & Radfahren'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Jetzt synchronisieren'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Jetzt synchronisieren'));
+    await tester.pumpAndSettle();
+
+    expect(reader.requestCalls, 1);
+    expect(reader.readCalls, 1);
+    expect(store.stepsToday, 5120);
+
+    // 2. Auf „Tracken“ auf „Heute“ tippen -> erzwingt sofort eine neue
+    // Synchronisierung (trotz gerade eben erfolgtem Sync innerhalb von 15 Min.).
+    reader.stepsTodayValue = 6789;
+    await tester.pumpWidget(MaterialApp(home: FitnessShell(store: store)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Heute'));
+    await tester.pumpAndSettle();
+
+    expect(reader.readCalls, 2);
+    expect(store.stepsToday, 6789);
   });
 }

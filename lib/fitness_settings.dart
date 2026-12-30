@@ -552,13 +552,27 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  String _formatSyncStamp(DateTime timestamp) {
+    final local = timestamp.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '${fullDate(local)}, $hh:$mm Uhr';
+  }
+
   Widget _healthConnectSettings() {
     final store = widget.store;
     final syncDate = store.healthLastSyncAt;
+    final subtitle = store.healthSyncBusy
+        ? 'Wird synchronisiert …'
+        : store.healthConnectEnabled
+            ? (syncDate == null
+                ? 'Verbunden'
+                : 'Verbunden · ${syncDate.toLocal().hour.toString().padLeft(2, '0')}:${syncDate.toLocal().minute.toString().padLeft(2, '0')} Uhr')
+            : 'Nicht verbunden';
     return _settingsSection(
       title: 'Schritte & Radfahren',
       icon: Icons.favorite_border_rounded,
-      subtitle: store.healthConnectEnabled ? 'Verbunden' : 'Nicht verbunden',
+      subtitle: subtitle,
       children: [
         Text('Tägliche Schritte werden im Fortschritt und bei Tracken '
             'angezeigt – nicht als Aktivitäten. Mehrere Radtouren '
@@ -569,7 +583,7 @@ class _SettingsPageState extends State<SettingsPage> {
           style: TextStyle(color: muted, fontSize: 12, height: 1.4)),
         const SizedBox(height: 13),
         if (syncDate != null) Text('Zuletzt synchronisiert: '
-            '${fullDate(syncDate)}',
+            '${_formatSyncStamp(syncDate)}',
           style: TextStyle(color: muted, fontSize: 12)),
         if (store.healthSyncMessage != null) ...[
           const SizedBox(height: 8),
@@ -591,14 +605,24 @@ class _SettingsPageState extends State<SettingsPage> {
         else ...[
           SizedBox(width: double.infinity, child: FilledButton.icon(
             onPressed: store.healthSyncBusy ? null : () =>
-                store.syncHealthConnect(force: true),
+                store.syncHealthConnect(
+                  force: true,
+                  requestPermissionsIfNeeded: true,
+                ),
             icon: const Icon(Icons.sync_rounded),
             label: const Text('Jetzt synchronisieren'),
           )),
-          Align(alignment: Alignment.centerLeft, child: TextButton(
-            onPressed: store.healthSyncBusy ? null : store.disableHealthConnect,
-            child: const Text('Synchronisierung deaktivieren'),
-          )),
+          Wrap(spacing: 8, children: [
+            TextButton(
+              onPressed: store.healthSyncBusy ? null : () =>
+                  store.connectHealthConnect(),
+              child: const Text('Berechtigungen prüfen'),
+            ),
+            TextButton(
+              onPressed: store.healthSyncBusy ? null : store.disableHealthConnect,
+              child: const Text('Synchronisierung deaktivieren'),
+            ),
+          ]),
         ],
         Text('Es werden die letzten 30 Tage eingelesen. Für ältere '
             'Daten ist eine zusätzliche Health-Connect-Freigabe nötig. '

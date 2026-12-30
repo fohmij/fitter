@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'fitness_data.dart';
@@ -1148,6 +1149,9 @@ class _CalendarPageState extends State<CalendarPage> {
       widget.onMonthChange(DateTime(now.year, now.month));
       widget.onDateChange(now);
     }
+    if (widget.store.healthConnectEnabled) {
+      unawaited(widget.store.syncHealthConnect(force: true));
+    }
   }
 
   @override
@@ -1247,7 +1251,10 @@ class _CalendarPageState extends State<CalendarPage> {
           ]),
         ),
       )),
-      const Divider(height: 1),
+      if (widget.store.healthSyncBusy)
+        const LinearProgressIndicator(minHeight: 2)
+      else
+        const Divider(height: 1),
       Expanded(child: isWeek ? _weekTimeline() : _monthContent()),
     ]));
   }

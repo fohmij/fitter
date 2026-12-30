@@ -325,6 +325,9 @@ class WorkoutTemplate {
 }
 
 class FitnessStore extends ChangeNotifier {
+  FitnessStore({HealthConnectReader? healthReader})
+      : _healthReader = healthReader ?? HealthConnectReader();
+
   // Bestehenden Schlüssel beibehalten, damit Rhythm-Daten beim Update erhalten bleiben.
   static const _key = 'rhythm_fitness_v1';
   // Android-Homescreen-Widgets bekommen ausschließlich die Challenge-Daten,
@@ -410,7 +413,7 @@ class FitnessStore extends ChangeNotifier {
   DateTime? healthLastSyncAt;
   bool healthSyncBusy = false;
   String? healthSyncMessage;
-  final HealthConnectReader _healthReader = HealthConnectReader();
+  final HealthConnectReader _healthReader;
 
   int? stepsOn(DateTime day) => healthStepsPerDay[healthDayKey(day)];
   int get stepsToday => stepsOn(DateTime.now()) ?? 0;
@@ -841,12 +844,19 @@ class FitnessStore extends ChangeNotifier {
 
   /// Synchronisierung beim Start/Fortsetzen mit 15-Minuten-Abstand.
   /// Manuell geänderte Aktivitäten werden nicht angefasst.
-  Future<void> syncHealthConnect({bool force = false}) async {
+  Future<void> syncHealthConnect({
+    bool force = false,
+    bool requestPermissionsIfNeeded = false,
+  }) async {
     if (_restoring || loading || !healthConnectEnabled || healthSyncBusy || kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.android) return;
+        defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
     if (!force && healthLastSyncAt != null &&
         DateTime.now().difference(healthLastSyncAt!) <
-            const Duration(minutes: 15)) return;
+            const Duration(minutes: 15)) {
+      return;
+    }
     healthSyncBusy = true;
     healthSyncMessage = 'Health Connect wird synchronisiert …';
     notifyListeners();
@@ -855,47 +865,70 @@ class FitnessStore extends ChangeNotifier {
         healthSyncMessage = 'Health Connect ist auf diesem Gerät nicht verfügbar.';
         return;
       }
-      if (!await _healthReader.hasAccess()) {
-        healthSyncMessage = 'Zugriff nicht mehr freigegeben. '
-            'Bitte in den Einstellungen erneut verbinden.';
+      var access = await _healthReader.checkAccess();
+      if (!access.hasAll && requestPermissionsIfNeeded) {
+        await _healthReader.requestAccess();
+        access = await _healthReader.checkAccess();
+      }
+      if (!access.hasAny) {
+        healthSyncMessage = 'Health-Connect-Zugriff fehlt. Bitte über '
+            '„Berechtigungen prüfen“ erneut freigeben.';
         return;
       }
-      final snapshot = await _healthReader.readRecent();
-      final freshSteps = <String, int>{
-        for (final item in snapshot.steps.entries)
-          healthDayKey(item.key): item.value,
-      };
-      healthStepsPerDay = {...healthStepsPerDay, ...freshSteps};
-      // Eine stabile ID pro Tag verhindert Dubletten auch nach Neustarts.
-      // Bestehende manuelle Fahrten bleiben separat erhalten.
-      final updated = <SportEntry>[
-        for (final entry in activities)
-          if (!(entry.id.startsWith('healthconnect_bike_') &&
-              !dayOnly(entry.date).isBefore(snapshot.startDay) &&
-              !dayOnly(entry.date).isAfter(snapshot.endDay)))
-            entry,
-        for (final day in snapshot.cycling.keys)
-          if (snapshot.cycling[day]!.kilometers > 0 &&
-              !healthExcludedBikeDays.contains(healthDayKey(day)))
-            SportEntry(
-              id: 'healthconnect_bike_${healthDayKey(day)}',
-              sport: 'Radfahren',
-              date: DateTime(day.year, day.month, day.day, 12),
-              minutes: (snapshot.cycling[day]!.seconds / 60).ceil(),
-              durationSeconds: snapshot.cycling[day]!.seconds,
-              distanceKm: snapshot.cycling[day]!.kilometers,
-              kind: ActivityKind.kilometers,
-              exercise: 'Radfahren',
-              note: '${snapshot.cycling[day]!.rideCount} Fahrt(en) '
-                  'aus Health Connect zusammengefasst',
-            ),
-      ];
-      activities = updated;
+      final snapshot = await _healthReader.readRecent(access: access);
+      if (snapshot.stepsSynced) {
+        final freshSteps = <String, int>{
+          for (final item in snapshot.steps.entries)
+            healthDayKey(item.key): item.value,
+        };
+        healthStepsPerDay = {...healthStepsPerDay, ...freshSteps};
+      }
+      if (snapshot.workoutsSynced) {
+        // Eine stabile ID pro Tag verhindert Dubletten auch nach Neustarts.
+        // Bestehende manuelle Fahrten bleiben separat erhalten.
+        final updated = <SportEntry>[
+          for (final entry in activities)
+            if (!(entry.id.startsWith('healthconnect_bike_') &&
+                !dayOnly(entry.date).isBefore(snapshot.startDay) &&
+                !dayOnly(entry.date).isAfter(snapshot.endDay)))
+              entry,
+          for (final day in snapshot.cycling.keys)
+            if (snapshot.cycling[day]!.kilometers > 0 &&
+                !healthExcludedBikeDays.contains(healthDayKey(day)))
+              SportEntry(
+                id: 'healthconnect_bike_${healthDayKey(day)}',
+                sport: 'Radfahren',
+                date: DateTime(day.year, day.month, day.day, 12),
+                minutes: (snapshot.cycling[day]!.seconds / 60).ceil(),
+                durationSeconds: snapshot.cycling[day]!.seconds,
+                distanceKm: snapshot.cycling[day]!.kilometers,
+                kind: ActivityKind.kilometers,
+                exercise: 'Radfahren',
+                note: '${snapshot.cycling[day]!.rideCount} Fahrt(en) '
+                    'aus Health Connect zusammengefasst',
+              ),
+        ];
+        activities = updated;
+      }
+      if (!snapshot.stepsSynced && !snapshot.workoutsSynced) {
+        healthSyncMessage = 'Health Connect konnte keine Daten lesen. '
+            'Bitte Berechtigungen prüfen.';
+        return;
+      }
       healthLastSyncAt = DateTime.now();
-      healthSyncMessage = snapshot.ridesWithoutDistance > 0
-          ? 'Synchronisiert. ${snapshot.ridesWithoutDistance} Radtour(en) '
-            'ohne verfügbare Kilometer wurden übersprungen.'
-          : 'Schritte und Radtouren synchronisiert.';
+      if (!access.workouts) {
+        healthSyncMessage = 'Schritte synchronisiert (heute: ${formatSteps(stepsToday)}). '
+            'Für Radtouren bitte auch Training, Distanz und Kalorien freigeben.';
+      } else if (!access.steps) {
+        healthSyncMessage = 'Radtouren synchronisiert. '
+            'Für Schritte bitte auch Schritt-Freigabe aktivieren.';
+      } else if (snapshot.ridesWithoutDistance > 0) {
+        healthSyncMessage = 'Synchronisiert (heute: ${formatSteps(stepsToday)} Schritte). '
+            '${snapshot.ridesWithoutDistance} Radtour(en) ohne Kilometer übersprungen.';
+      } else {
+        healthSyncMessage =
+            'Schritte und Radtouren synchronisiert (heute: ${formatSteps(stepsToday)} Schritte).';
+      }
       _commit();
       await _pendingWrite;
     } catch (error) {
