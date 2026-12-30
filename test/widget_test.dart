@@ -169,6 +169,7 @@ void main() {
     await tester.tap(find.text('Gewicht speichern'));
     await tester.pumpAndSettle();
     expect(store.weights.length, 1);
+    expect(store.weights.single.timeOfDay, WeightTimeOfDay.morning);
     expect(find.text('Gewichtsverlauf'), findsOneWidget);
   });
 

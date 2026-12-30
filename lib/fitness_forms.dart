@@ -578,7 +578,8 @@ Future<bool> showWeightForm(BuildContext context, FitnessStore store,
     text: existing == null ? '' : formatDecimal(existing.kg));
   final note = TextEditingController(text: existing?.note ?? '');
   var date = existing?.date ?? initialDate ?? DateTime.now();
-  WeightTimeOfDay? timeOfDay = existing?.timeOfDay;
+  WeightTimeOfDay? timeOfDay =
+      existing == null ? WeightTimeOfDay.morning : existing.timeOfDay;
   final saved = await showModalBottomSheet<bool>(
     context: context, isScrollControlled: true, useSafeArea: true,
     backgroundColor: cardColor,
