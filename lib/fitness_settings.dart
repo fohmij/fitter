@@ -30,33 +30,130 @@ class _SettingsPageState extends State<SettingsPage> {
   static const _documents = MethodChannel('fitter/backup');
   bool _backupBusy = false;
 
-  Widget _backupSettings() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+  String _appearanceLabel(AppAppearance appearance) => switch (appearance) {
+    AppAppearance.light => 'Hell',
+    AppAppearance.dark => 'Dunkel',
+    AppAppearance.system => 'System',
+  };
+
+  Widget _settingsSection({
+    required String title,
+    required IconData icon,
+    String? subtitle,
+    bool initiallyExpanded = false,
+    required List<Widget> children,
+  }) => WhiteCard(
+    padding: EdgeInsets.zero,
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: Material(
+        color: Colors.transparent,
+        child: ExpansionTile(
+          initiallyExpanded: initiallyExpanded,
+          shape: const Border(),
+          collapsedShape: const Border(),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          leading: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: softBlue,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(icon, color: accent, size: 20),
+          ),
+          title: Text(title,
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          subtitle: subtitle == null ? null : Text(subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: muted, fontSize: 12)),
+          children: children,
+        ),
+      ),
+    ),
+  );
+
+  Widget _generalSettings() {
+    final store = widget.store;
+    return _settingsSection(
+      title: 'Darstellung & Startseite',
+      icon: Icons.tune_rounded,
+      subtitle: '${_appearanceLabel(store.appearance)} · Start: ${store.startTab.label}',
+      children: [
+        const Text('Hauptseite nach Appstart',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text('Wähle, welche Ansicht beim Öffnen von Fitter zuerst erscheint.',
+          style: TextStyle(color: muted, fontSize: 12)),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<AppStartTab>(
+          key: ValueKey('start-tab-${store.startTab.name}'),
+          initialValue: store.startTab,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.home_outlined),
+          ),
+          items: [
+            for (final tab in AppStartTab.values)
+              DropdownMenuItem(value: tab, child: Text(tab.label)),
+          ],
+          onChanged: (value) {
+            if (value != null) store.setStartTab(value);
+          },
+        ),
+        const SizedBox(height: 18),
+        const Text('Design', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text('Passe Fitter an deine Umgebung an.',
+          style: TextStyle(color: muted, fontSize: 12)),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<AppAppearance>(
+          key: ValueKey(store.appearance),
+          initialValue: store.appearance,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.brightness_6_outlined),
+          ),
+          items: const [
+            DropdownMenuItem(value: AppAppearance.light, child: Text('Hell')),
+            DropdownMenuItem(value: AppAppearance.dark, child: Text('Dunkel')),
+            DropdownMenuItem(value: AppAppearance.system, child: Text('System')),
+          ],
+          onChanged: (value) {
+            if (value != null) store.setAppearance(value);
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _backupSettings() => _settingsSection(
+    title: 'Datensicherung',
+    icon: Icons.backup_outlined,
+    subtitle: 'Backup exportieren & wiederherstellen',
     children: [
-      const Text('Datensicherung', style: TextStyle(
-        fontWeight: FontWeight.w800, fontSize: 19)),
-      const SizedBox(height: 12),
-      WhiteCard(child: Column(children: [
-        const Text('Speichere dein Tagebuch und deine Einstellungen z. B. '
-          'im Ordner Dokumente. Die JSON-Datei enthält unverschlüsselte '
-          'Gesundheitsdaten. Laufende Timer werden nicht gesichert.',
-          style: TextStyle(fontSize: 13, height: 1.4)),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.file_upload_outlined),
-          title: const Text('Backup exportieren'),
-          onTap: _backupBusy ? null : () => _backup(export: true),
-        ),
-        const Divider(height: 1),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.restore_rounded),
-          title: const Text('Backup wiederherstellen'),
-          subtitle: const Text('Datei auswählen und Inhalt prüfen'),
-          onTap: _backupBusy ? null : () => _backup(export: false),
-        ),
-        if (_backupBusy) const Text('Datensicherung geöffnet …'),
-      ])),
+      const Text('Speichere dein Tagebuch und deine Einstellungen z. B. '
+        'im Ordner Dokumente. Die JSON-Datei enthält unverschlüsselte '
+        'Gesundheitsdaten. Laufende Timer werden nicht gesichert.',
+        style: TextStyle(fontSize: 13, height: 1.4)),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.file_upload_outlined),
+        title: const Text('Backup exportieren'),
+        onTap: _backupBusy ? null : () => _backup(export: true),
+      ),
+      const Divider(height: 1),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.restore_rounded),
+        title: const Text('Backup wiederherstellen'),
+        subtitle: const Text('Datei auswählen und Inhalt prüfen'),
+        onTap: _backupBusy ? null : () => _backup(export: false),
+      ),
+      if (_backupBusy) const Text('Datensicherung geöffnet …'),
     ],
   );
 
@@ -140,18 +237,22 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Widget _timerSettings() {
+  Widget _timerSettings({bool initiallyExpanded = false}) {
     final store = widget.store;
     final sports = store.availableSports;
     final selectedSport = sports.contains(store.intervalAutoLogSport)
         ? store.intervalAutoLogSport : null;
     final suggestions = selectedSport == null
         ? <String>[] : exerciseNamesForSport(store, selectedSport);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Intervall-Timer', style: TextStyle(
-        fontWeight: FontWeight.w800, fontSize: 19)),
-      const SizedBox(height: 12),
-      WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final subtitle = store.intervalAutoLogEnabled
+        ? 'Auto-Eintrag an${selectedSport == null ? '' : ' · $selectedSport'}'
+        : 'Auto-Eintrag aus';
+    return _settingsSection(
+      title: 'Intervall-Timer',
+      icon: Icons.timer_outlined,
+      subtitle: subtitle,
+      initiallyExpanded: initiallyExpanded,
+      children: [
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
           title: const Text('Aktivität automatisch eintragen',
@@ -209,8 +310,8 @@ class _SettingsPageState extends State<SettingsPage> {
           Text('Aktiviere zuerst eine Sportart in den Einstellungen.',
             style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ],
-      ])),
-    ]);
+      ],
+    );
   }
 
   Future<void> _editQuickTime({int? index}) async {
@@ -265,12 +366,11 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _quickTimesSettings() {
     final store = widget.store;
     final times = store.durationQuickOptions;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Zeiteingabe', style: TextStyle(
-        fontWeight: FontWeight.w800, fontSize: 19)),
-      const SizedBox(height: 12),
-      WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return _settingsSection(
+      title: 'Zeiteingabe',
+      icon: Icons.schedule_outlined,
+      subtitle: '${times.length} Schnellzeiten',
+      children: [
         Row(children: [
           const Expanded(child: Text('Schnellauswahl', style: TextStyle(
             fontWeight: FontWeight.w700, fontSize: 15))),
@@ -332,20 +432,19 @@ class _SettingsPageState extends State<SettingsPage> {
               [...FitnessStore.defaultDurationQuickOptions]),
           child: const Text('Standardwerte wiederherstellen'),
         )),
-      ])),
-    ]);
+      ],
+    );
   }
 
   Widget _healthConnectSettings() {
     final store = widget.store;
     final syncDate = store.healthLastSyncAt;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Health Connect', style: TextStyle(
-        fontWeight: FontWeight.w800, fontSize: 19)),
-      const SizedBox(height: 12),
-      WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-        Text('Schritte & Radfahren', style: TextStyle(
+    return _settingsSection(
+      title: 'Health Connect',
+      icon: Icons.favorite_border_rounded,
+      subtitle: store.healthConnectEnabled ? 'Verbunden' : 'Nicht verbunden',
+      children: [
+        const Text('Schritte & Radfahren', style: TextStyle(
           fontWeight: FontWeight.w700, fontSize: 15)),
         const SizedBox(height: 7),
         Text('Tägliche Schritte werden im Fortschritt und bei Tracken '
@@ -392,8 +491,8 @@ class _SettingsPageState extends State<SettingsPage> {
             'Daten ist eine zusätzliche Health-Connect-Freigabe nötig. '
             'Bereits importierte Daten bleiben beim Deaktivieren erhalten.',
           style: TextStyle(color: muted, fontSize: 11, height: 1.4)),
-      ])),
-    ]);
+      ],
+    );
   }
 
   Future<void> _addSport(BuildContext context) async {
@@ -424,113 +523,95 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Widget _sportsSettings(BuildContext context) {
+    final store = widget.store;
+    return _settingsSection(
+      title: 'Sportarten',
+      icon: Icons.sports_rounded,
+      subtitle: '${store.availableSports.length} aktiv',
+      children: [
+        Row(children: [
+          Expanded(child: Text('Aktive Sportarten',
+            style: TextStyle(color: muted, fontSize: 12, fontWeight: FontWeight.w700))),
+          TextButton.icon(onPressed: () => _addSport(context),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Hinzufügen')),
+        ]),
+        const SizedBox(height: 6),
+        if (store.availableSports.isEmpty)
+          Padding(padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text('Keine Sportart ausgewählt. Über „Hinzufügen“ kannst du eine aktivieren.',
+              style: TextStyle(color: muted, fontSize: 13)))
+        else
+          for (final sport in store.availableSports) ...[
+            Row(children: [
+              Icon(sportIcon(sport), color: accent, size: 20),
+              const SizedBox(width: 12),
+              Expanded(child: Text(sport,
+                style: const TextStyle(fontWeight: FontWeight.w600))),
+              IconButton(tooltip: '$sport entfernen',
+                onPressed: () {
+                  store.removeSport(sport);
+                  final messenger = ScaffoldMessenger.of(context);
+                  // Ein SnackBarAction kann in Flutter bei aktivierter
+                  // Bedienungshilfe den automatischen Timeout verhindern.
+                  // Deshalb die konkrete Meldung nach 3 Sekunden schließen.
+                  // Die Undo-Funktion bleibt währenddessen verfügbar.
+                  messenger.clearSnackBars();
+                  final notice = messenger.showSnackBar(SnackBar(
+                    duration: const Duration(seconds: 3),
+                    content: Text('$sport wurde aus der Auswahl entfernt.'),
+                    action: SnackBarAction(label: 'Rückgängig',
+                      onPressed: () => store.addSport(sport)),
+                  ));
+                  var noticeVisible = true;
+                  notice.closed.then((_) { noticeVisible = false; });
+                  Future<void>.delayed(const Duration(seconds: 3), () {
+                    if (noticeVisible && messenger.mounted) notice.close();
+                  });
+                },
+                icon: Icon(Icons.close_rounded, color: muted, size: 19)),
+            ]),
+            if (sport != store.availableSports.last) const Divider(height: 8),
+          ],
+        const SizedBox(height: 10),
+        Text('Entfernte Sportarten bleiben in bereits gespeicherten Aktivitäten erhalten.',
+          style: TextStyle(fontSize: 12, color: muted, height: 1.4)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.store,
     builder: (context, _) {
-      final store = widget.store;
       return PopScope(
       canPop: !_backupBusy,
       child: AbsorbPointer(absorbing: _backupBusy, child: Scaffold(
       appBar: AppBar(title: const Text('Einstellungen')),
       body: Center(child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 40), children: [
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 36), children: [
           if (widget.focusTimerSettings) ...[
-            _timerSettings(),
-            const SizedBox(height: 27),
+            _timerSettings(initiallyExpanded: true),
+            const SizedBox(height: 10),
           ],
-          Text('Darstellung', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19)),
-          const SizedBox(height: 12),
-          WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Design', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 5),
-            Text('Passe Fitter an deine Umgebung an.',
-              style: TextStyle(color: muted, fontSize: 13)),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<AppAppearance>(
-              key: ValueKey(store.appearance),
-              initialValue: store.appearance,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.brightness_6_outlined),
-              ),
-              items: const [
-                DropdownMenuItem(value: AppAppearance.light, child: Text('Hell')),
-                DropdownMenuItem(value: AppAppearance.dark, child: Text('Dunkel')),
-                DropdownMenuItem(value: AppAppearance.system, child: Text('System')),
-              ],
-              onChanged: (value) {
-                if (value != null) store.setAppearance(value);
-              },
-            ),
-          ])),
-          const SizedBox(height: 27),
+          _generalSettings(),
+          const SizedBox(height: 10),
           if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
             _backupSettings(),
-            const SizedBox(height: 27),
+            const SizedBox(height: 10),
           ],
           if (!widget.focusTimerSettings) ...[
             _timerSettings(),
-            const SizedBox(height: 27),
+            const SizedBox(height: 10),
           ],
           _quickTimesSettings(),
-          const SizedBox(height: 27),
+          const SizedBox(height: 10),
           _healthConnectSettings(),
-          const SizedBox(height: 27),
-          Row(children: [
-            Expanded(child: Text('Sportarten',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
-            TextButton.icon(onPressed: () => _addSport(context),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Hinzufügen')),
-          ]),
-          const SizedBox(height: 12),
-          WhiteCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Aktive Sportarten',
-              style: TextStyle(color: muted, fontSize: 12, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            if (store.availableSports.isEmpty)
-              Padding(padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Text('Keine Sportart ausgewählt. Über „Hinzufügen“ kannst du eine aktivieren.',
-                  style: TextStyle(color: muted, fontSize: 13)))
-            else
-              for (final sport in store.availableSports) ...[
-                Row(children: [
-                  Icon(sportIcon(sport), color: accent, size: 20),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(sport,
-                    style: const TextStyle(fontWeight: FontWeight.w600))),
-                  IconButton(tooltip: '$sport entfernen',
-                    onPressed: () {
-                      store.removeSport(sport);
-                      final messenger = ScaffoldMessenger.of(context);
-                      // Ein SnackBarAction kann in Flutter bei aktivierter
-                      // Bedienungshilfe den automatischen Timeout verhindern.
-                      // Deshalb die konkrete Meldung nach 3 Sekunden schließen.
-                      // Die Undo-Funktion bleibt währenddessen verfügbar.
-                      messenger.clearSnackBars();
-                      final notice = messenger.showSnackBar(SnackBar(
-                        duration: const Duration(seconds: 3),
-                        content: Text('$sport wurde aus der Auswahl entfernt.'),
-                        action: SnackBarAction(label: 'Rückgängig',
-                          onPressed: () => store.addSport(sport)),
-                      ));
-                      var noticeVisible = true;
-                      notice.closed.then((_) { noticeVisible = false; });
-                      Future<void>.delayed(const Duration(seconds: 3), () {
-                        if (noticeVisible && messenger.mounted) notice.close();
-                      });
-                    },
-                    icon: Icon(Icons.close_rounded, color: muted, size: 19)),
-                ]),
-                if (sport != store.availableSports.last) const Divider(height: 8),
-              ],
-          ])),
-          const SizedBox(height: 12),
-          Text('Entfernte Sportarten bleiben in bereits gespeicherten Aktivitäten erhalten.',
-            style: TextStyle(fontSize: 12, color: muted, height: 1.4)),
-          const SizedBox(height: 28),
+          const SizedBox(height: 10),
+          _sportsSettings(context),
+          const SizedBox(height: 24),
           Center(child: Text('Fitter · Dein Sporttagebuch',
             style: TextStyle(color: muted, fontSize: 12))),
         ]),

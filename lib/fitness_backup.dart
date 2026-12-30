@@ -64,10 +64,14 @@ class FitnessBackup {
     try {
       probe._applyData(data);
       final canonical = probe._snapshot();
+      const optionalKeys = {'startTab'};
       for (final key in canonical.keys) {
         final value = canonical[key];
-        if (!data.containsKey(key) ||
-            (value is List &&
+        if (!data.containsKey(key)) {
+          if (optionalKeys.contains(key)) continue;
+          throw FormatException('Unvollständige Daten: $key');
+        }
+        if ((value is List &&
                 (data[key] is! List || data[key].length != value.length)) ||
             (value is Map && data[key] is! Map)) {
           throw FormatException('Unvollständige Daten: $key');

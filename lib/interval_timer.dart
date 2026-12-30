@@ -124,8 +124,9 @@ class _IntervalTimerAppBarStatusState extends State<IntervalTimerAppBarStatus>
 class IntervalTimerPage extends StatefulWidget {
   final FitnessStore store;
   final VoidCallback onOpenSettings;
+  final VoidCallback? onStarted;
   const IntervalTimerPage({super.key, required this.store,
-    required this.onOpenSettings});
+    required this.onOpenSettings, this.onStarted});
 
   @override
   State<IntervalTimerPage> createState() => _IntervalTimerPageState();
@@ -228,6 +229,9 @@ class _IntervalTimerPageState extends State<IntervalTimerPage> {
         'autoExercise': autoLog ? exercise : '',
       });
       await _refresh();
+      if (mounted) {
+        widget.onStarted?.call();
+      }
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     } finally {

@@ -21,6 +21,7 @@ void main() {
     final source = FitnessStore()
       ..loading = false
       ..weeklyGoal = 6
+      ..startTab = AppStartTab.progress
       ..records = [
         PersonalRecord(
             id: 'r',
@@ -62,6 +63,7 @@ void main() {
     expect(fresh.weights.single.note, 'Früh');
     expect(fresh.challenges.single.title, 'Test');
     expect(fresh.weeklyGoal, 6);
+    expect(fresh.startTab, AppStartTab.progress);
     expect(fresh.healthStepsPerDay, source.healthStepsPerDay);
     expect((await SharedPreferences.getInstance()).getInt(rounds), 17);
     expect(jsonDecode(await fresh.createBackup())['backup']['data'],

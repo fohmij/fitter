@@ -35,11 +35,10 @@ flutter run
 
 ## Funktionen
 
-- **Übersicht** mit Trainingseinheiten, einstellbarem Wochenziel und aktiver Streak sowie einer Wochenleiste, in der Trainingstage markiert sind.
-- **Kalender** mit Monatsansicht; Tage mit Sport sind hervorgehoben. Trainingseinträge enthalten Sportart, Datum, Dauer und optionale Notiz.
-- **Workouts** erstellen und bearbeiten: Name, Sportart, Übungen, Sätze, Wiederholungen. Fertige Workout-Vorlagen können als Trainingseinheit protokolliert werden.
-- **Fortschritt** mit Gewichtseinträgen und selbst gezeichnetem Verlaufsdiagramm für 7, 30 oder 365 Tage, außerdem aktuelle/längste Streak und persönliche Rekorde.
-- Einträge für Sport, Gewicht, Rekorde und Workout-Vorlagen lassen sich bearbeiten und löschen.
+- **Fortschritt** mit Wochenziel, aktiver/längster Streak, Schritten, Challenge-Timern, Gewichtseinträgen inkl. Verlaufsdiagramm, Leistungsentwicklung und persönlichen Rekorden.
+- **Tracken** mit Wochen- und Monatsansicht sowie ausklappbarem Schnellaktions-Stapel (**Sport**, **Gewicht**, **Timer**) direkt über den „Aktivität“-Button.
+- **Workouts** erstellen und bearbeiten: „Neues Workout“ direkt oben, darunter alle Vorlagen nach Sportart in kompakten Karten gruppiert mit direktem `+`-Button zum Protokollieren.
+- **Einstellungen** kompakt ausklappbar – inklusive wählbarer Startseite nach dem Appstart, Design-Auswahl, Backup/Wiederherstellung, Intervall-Timer, Schnellzeiten, Health Connect und Sportarten.
 - Speicherung erfolgt **lokal auf dem Gerät** über `shared_preferences` (JSON).
 
 ## Grenzen dieses MVP

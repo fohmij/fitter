@@ -572,14 +572,14 @@ Future<DateTime?> showSportForm(BuildContext context, FitnessStore store,
   return savedDate;
 }
 
-Future<void> showWeightForm(BuildContext context, FitnessStore store,
+Future<bool> showWeightForm(BuildContext context, FitnessStore store,
     {WeightEntry? existing, DateTime? initialDate}) async {
   final value = TextEditingController(
     text: existing == null ? '' : formatDecimal(existing.kg));
   final note = TextEditingController(text: existing?.note ?? '');
   var date = existing?.date ?? initialDate ?? DateTime.now();
   WeightTimeOfDay? timeOfDay = existing?.timeOfDay;
-  await showModalBottomSheet<void>(
+  final saved = await showModalBottomSheet<bool>(
     context: context, isScrollControlled: true, useSafeArea: true,
     backgroundColor: cardColor,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
@@ -631,10 +631,11 @@ Future<void> showWeightForm(BuildContext context, FitnessStore store,
             id: existing?.id ?? newId(), date: date, kg: kg,
             timeOfDay: timeOfDay, note: note.text.trim(),
           ));
-          Navigator.of(sheetContext).pop();
+          Navigator.of(sheetContext).pop(true);
         }, child: Text('Gewicht speichern')),
       ]))),
   );
+  return saved == true;
 }
 
 Future<void> showRecordForm(BuildContext context, FitnessStore store,

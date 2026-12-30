@@ -29,9 +29,10 @@ Dieses Repository (`fohmij/fitter`) wird komplett mobil über GitHub entwickelt 
   git push origin vX.Y.Z
   ```
 - Den automatisch gestarteten GitHub-Actions-Build mit `gh run watch` überwachen, bis er komplett grün durchläuft (bei Build-Fehlern sofort analysieren, beheben und neu releasen).
+- Sicherstellen, dass im GitHub Release die enthaltenen Änderungen klar und verständlich auf Deutsch als Release-Notes stehen (z. B. direkt nach dem Build mit `gh release edit vX.Y.Z --notes "..."` eintragen/aktualisieren).
 - Das erstellte GitHub Release prüfen:
   ```bash
-  gh release view vX.Y.Z --json url,assets
+  gh release view vX.Y.Z --json url,body,assets
   ```
 - Am Ende der Antwort immer direkt beide Links mitschicken:
   - **Direkter APK-Download-Link** (`fitter-vX.Y.Z.apk` aus `assets[].url`)

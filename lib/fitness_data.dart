@@ -46,6 +46,23 @@ const defaultProgressSectionOrder = <String>[
 
 enum AppAppearance { system, light, dark }
 
+/// Wählbare Hauptseite beim App-Start.
+enum AppStartTab { progress, track, workouts }
+
+extension AppStartTabInfo on AppStartTab {
+  int get tabIndex => switch (this) {
+    AppStartTab.progress => 0,
+    AppStartTab.track => 1,
+    AppStartTab.workouts => 2,
+  };
+
+  String get label => switch (this) {
+    AppStartTab.progress => 'Fortschritt',
+    AppStartTab.track => 'Tracken',
+    AppStartTab.workouts => 'Workouts',
+  };
+}
+
 enum ActivityKind { duration, sets, kilometers }
 enum SetUnit { repetitions, seconds }
 
@@ -399,6 +416,7 @@ class FitnessStore extends ChangeNotifier {
   int get stepsToday => stepsOn(DateTime.now()) ?? 0;
 
   AppAppearance appearance = AppAppearance.system;
+  AppStartTab startTab = AppStartTab.track;
   bool loading = true;
   String? loadError;
   Future<void> _pendingWrite = Future<void>.value();
@@ -489,6 +507,11 @@ class FitnessStore extends ChangeNotifier {
       _ => j.containsKey('darkMode')
           ? (j['darkMode'] == true ? AppAppearance.dark : AppAppearance.light)
           : AppAppearance.system,
+    };
+    startTab = switch (j['startTab']) {
+      'progress' => AppStartTab.progress,
+      'workouts' => AppStartTab.workouts,
+      _ => AppStartTab.track,
     };
     disabledDefaultSports = (j['disabledDefaultSports'] as List<dynamic>? ?? [])
         .whereType<String>()
@@ -605,6 +628,7 @@ class FitnessStore extends ChangeNotifier {
       'healthExcludedBikeDays': healthExcludedBikeDays.toList(),
       'healthLastSyncAt': healthLastSyncAt?.toIso8601String(),
       'appearance': appearance.name,
+      'startTab': startTab.name,
       'customSports': customSports,
       'disabledDefaultSports': disabledDefaultSports,
       'activities': activities.map((e) => e.toJson()).toList(),
@@ -718,6 +742,12 @@ class FitnessStore extends ChangeNotifier {
   void setAppearance(AppAppearance value) {
     if (appearance == value) return;
     appearance = value;
+    _commit();
+  }
+
+  void setStartTab(AppStartTab value) {
+    if (startTab == value) return;
+    startTab = value;
     _commit();
   }
 
