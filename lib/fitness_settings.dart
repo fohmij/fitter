@@ -36,104 +36,220 @@ class _SettingsPageState extends State<SettingsPage> {
     AppAppearance.system => 'System',
   };
 
+  Color _subtitleColor(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF9A9AA8)
+          : const Color(0xFF666670);
+
+  Widget _buildSectionHeader(BuildContext context, String title) => Padding(
+    padding: const EdgeInsets.only(left: 4, bottom: 10),
+    child: Text(
+      title,
+      style: TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        color: _subtitleColor(context),
+      ),
+    ),
+  );
+
+  Widget _buildSectionCard(BuildContext context, List<Widget> children) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dividerColor = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.black.withValues(alpha: 0.07);
+
+    final spacedChildren = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) {
+        spacedChildren.add(
+          Divider(
+            height: 1,
+            thickness: 0.8,
+            indent: 16,
+            endIndent: 16,
+            color: dividerColor,
+          ),
+        );
+      }
+      spacedChildren.add(children[i]);
+    }
+
+    return Material(
+      color: cardColor,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: spacedChildren,
+      ),
+    );
+  }
+
+  Widget _popupSelectorRow<T>({
+    required BuildContext context,
+    Key? buttonKey,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required T value,
+    required List<T> values,
+    required String Function(T) labelOf,
+    required ValueChanged<T> onSelected,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          Icon(icon),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(fontSize: 13, color: _subtitleColor(context)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          PopupMenuButton<T>(
+            key: buttonKey,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(
+                color: isDark
+                    ? const Color.fromARGB(255, 74, 74, 74)
+                    : const Color.fromARGB(255, 200, 200, 200),
+                width: 1,
+              ),
+            ),
+            initialValue: value,
+            onSelected: onSelected,
+            itemBuilder: (_) => [
+              for (final item in values)
+                PopupMenuItem<T>(
+                  value: item,
+                  child: Row(
+                    children: [
+                      if (item == value)
+                        const Icon(Icons.check, size: 20)
+                      else
+                        const SizedBox(width: 20),
+                      const SizedBox(width: 12),
+                      Text(labelOf(item)),
+                    ],
+                  ),
+                ),
+            ],
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.14)
+                      : Colors.black.withValues(alpha: 0.14),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(labelOf(value)),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.arrow_drop_down, size: 20),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _settingsSection({
     required String title,
     required IconData icon,
     String? subtitle,
     bool initiallyExpanded = false,
     required List<Widget> children,
-  }) => WhiteCard(
-    padding: EdgeInsets.zero,
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: Material(
-        color: Colors.transparent,
-        child: ExpansionTile(
-          initiallyExpanded: initiallyExpanded,
-          shape: const Border(),
-          collapsedShape: const Border(),
-          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-          childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          expandedCrossAxisAlignment: CrossAxisAlignment.start,
-          leading: Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: softBlue,
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Icon(icon, color: accent, size: 20),
-          ),
-          title: Text(title,
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-          subtitle: subtitle == null ? null : Text(subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: muted, fontSize: 12)),
-          children: children,
-        ),
+  }) => Builder(
+    builder: (context) => ExpansionTile(
+      initiallyExpanded: initiallyExpanded,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      leading: Icon(icon),
+      title: Text(
+        title,
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
+      subtitle: subtitle == null ? null : Text(
+        subtitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 13, color: _subtitleColor(context)),
+      ),
+      children: children,
     ),
   );
 
-  Widget _generalSettings() {
+  List<Widget> _generalRows(BuildContext context) {
     final store = widget.store;
-    return _settingsSection(
-      title: 'Darstellung & Startseite',
-      icon: Icons.tune_rounded,
-      subtitle: '${_appearanceLabel(store.appearance)} · Start: ${store.startTab.label}',
-      children: [
-        const Text('Hauptseite nach Appstart',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        Text('Wähle, welche Ansicht beim Öffnen von Fitter zuerst erscheint.',
-          style: TextStyle(color: muted, fontSize: 12)),
-        const SizedBox(height: 10),
-        DropdownButtonFormField<AppStartTab>(
-          key: ValueKey('start-tab-${store.startTab.name}'),
-          initialValue: store.startTab,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.home_outlined),
-          ),
-          items: [
-            for (final tab in AppStartTab.values)
-              DropdownMenuItem(value: tab, child: Text(tab.label)),
-          ],
-          onChanged: (value) {
-            if (value != null) store.setStartTab(value);
-          },
-        ),
-        const SizedBox(height: 18),
-        const Text('Design', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        Text('Passe Fitter an deine Umgebung an.',
-          style: TextStyle(color: muted, fontSize: 12)),
-        const SizedBox(height: 10),
-        DropdownButtonFormField<AppAppearance>(
-          key: ValueKey(store.appearance),
-          initialValue: store.appearance,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.brightness_6_outlined),
-          ),
-          items: const [
-            DropdownMenuItem(value: AppAppearance.light, child: Text('Hell')),
-            DropdownMenuItem(value: AppAppearance.dark, child: Text('Dunkel')),
-            DropdownMenuItem(value: AppAppearance.system, child: Text('System')),
-          ],
-          onChanged: (value) {
-            if (value != null) store.setAppearance(value);
-          },
-        ),
-      ],
-    );
+    return [
+      _popupSelectorRow<AppStartTab>(
+        context: context,
+        buttonKey: ValueKey('start-tab-${store.startTab.name}'),
+        icon: Icons.home_outlined,
+        title: 'Startseite',
+        subtitle: 'Hauptseite nach Appstart',
+        value: store.startTab,
+        values: AppStartTab.values,
+        labelOf: (tab) => tab.label,
+        onSelected: store.setStartTab,
+      ),
+      _popupSelectorRow<AppAppearance>(
+        context: context,
+        buttonKey: ValueKey('appearance-${store.appearance.name}'),
+        icon: Icons.dark_mode_outlined,
+        title: 'Design',
+        subtitle: 'Darstellung der App festlegen',
+        value: store.appearance,
+        values: const [
+          AppAppearance.system,
+          AppAppearance.light,
+          AppAppearance.dark,
+        ],
+        labelOf: _appearanceLabel,
+        onSelected: store.setAppearance,
+      ),
+    ];
   }
 
   Widget _backupSettings() => _settingsSection(
     title: 'Datensicherung',
-    icon: Icons.backup_outlined,
-    subtitle: 'Backup exportieren & wiederherstellen',
+    icon: Icons.cloud_upload_outlined,
+    subtitle: 'Tagebuch sichern oder wiederherstellen',
     children: [
       const Text('Speichere dein Tagebuch und deine Einstellungen z. B. '
         'im Ordner Dokumente. Die JSON-Datei enthält unverschlüsselte '
@@ -440,13 +556,10 @@ class _SettingsPageState extends State<SettingsPage> {
     final store = widget.store;
     final syncDate = store.healthLastSyncAt;
     return _settingsSection(
-      title: 'Health Connect',
+      title: 'Schritte & Radfahren',
       icon: Icons.favorite_border_rounded,
       subtitle: store.healthConnectEnabled ? 'Verbunden' : 'Nicht verbunden',
       children: [
-        const Text('Schritte & Radfahren', style: TextStyle(
-          fontWeight: FontWeight.w700, fontSize: 15)),
-        const SizedBox(height: 7),
         Text('Tägliche Schritte werden im Fortschritt und bei Tracken '
             'angezeigt – nicht als Aktivitäten. Mehrere Radtouren '
             'am gleichen Tag werden zu einer Radfahren-Aktivität addiert. '
@@ -591,26 +704,39 @@ class _SettingsPageState extends State<SettingsPage> {
       appBar: AppBar(title: const Text('Einstellungen')),
       body: Center(child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 36), children: [
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 32), children: [
           if (widget.focusTimerSettings) ...[
-            _timerSettings(initiallyExpanded: true),
-            const SizedBox(height: 10),
+            _buildSectionHeader(context, 'Training'),
+            _buildSectionCard(context, [
+              _timerSettings(initiallyExpanded: true),
+              _quickTimesSettings(),
+              _sportsSettings(context),
+            ]),
+            const SizedBox(height: 24),
           ],
-          _generalSettings(),
-          const SizedBox(height: 10),
-          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
-            _backupSettings(),
-            const SizedBox(height: 10),
-          ],
+          _buildSectionHeader(context, 'Allgemein'),
+          _buildSectionCard(context, _generalRows(context)),
+          const SizedBox(height: 24),
           if (!widget.focusTimerSettings) ...[
-            _timerSettings(),
-            const SizedBox(height: 10),
+            _buildSectionHeader(context, 'Training'),
+            _buildSectionCard(context, [
+              _timerSettings(),
+              _quickTimesSettings(),
+              _sportsSettings(context),
+            ]),
+            const SizedBox(height: 24),
           ],
-          _quickTimesSettings(),
-          const SizedBox(height: 10),
-          _healthConnectSettings(),
-          const SizedBox(height: 10),
-          _sportsSettings(context),
+          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
+            _buildSectionHeader(context, 'Backup'),
+            _buildSectionCard(context, [
+              _backupSettings(),
+            ]),
+            const SizedBox(height: 24),
+          ],
+          _buildSectionHeader(context, 'Health Connect'),
+          _buildSectionCard(context, [
+            _healthConnectSettings(),
+          ]),
           const SizedBox(height: 24),
           Center(child: Text('Fitter · Dein Sporttagebuch',
             style: TextStyle(color: muted, fontSize: 12))),

@@ -45,6 +45,9 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: SettingsPage(store: store)));
     Future<void> tap(String text) async {
       final item = find.text(text);
+      if (item.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(item, 150);
+      }
       await tester.ensureVisible(item);
       await tester.pumpAndSettle();
       await tester.tap(item);
@@ -76,17 +79,19 @@ void main() {
     final store = FitnessStore()..loading = false;
     await tester.pumpWidget(MaterialApp(home: SettingsPage(store: store)));
 
-    // Darstellung & Startseite ist eingeklappt.
-    expect(find.text('Hauptseite nach Appstart'), findsNothing);
-    await tester.tap(find.text('Darstellung & Startseite'));
-    await tester.pumpAndSettle();
-    expect(find.text('Hauptseite nach Appstart'), findsOneWidget);
+    // Abschnittsüberschriften im what2eat-Stil sind sichtbar.
+    expect(find.text('Allgemein'), findsOneWidget);
+    expect(find.text('Training'), findsOneWidget);
+    expect(find.text('Startseite'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('start-tab-track')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Workouts').last);
     await tester.pumpAndSettle();
     expect(store.startTab, AppStartTab.workouts);
+
+    await tester.scrollUntilVisible(find.text('Health Connect'), 150);
+    expect(find.text('Health Connect'), findsOneWidget);
 
     await tester.pumpWidget(MaterialApp(home: FitnessShell(store: store)));
     await tester.pumpAndSettle();
