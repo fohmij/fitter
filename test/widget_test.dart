@@ -330,4 +330,97 @@ void main() {
     expect(reader.readCalls, 2);
     expect(store.stepsToday, 6789);
   });
+
+  test('stepPeriodSummaryFor calculates sum, average, and weekday start accurately', () {
+    final store = FitnessStore()
+      ..loading = false
+      ..healthStepsPerDay = {
+        '2026-12-28': 10000, // Mo
+        '2026-12-29': 6000,  // Di
+        '2026-12-30': 8000,  // Mi
+        '2026-12-31': 10000, // Do (Referenztag)
+      };
+    final ref = DateTime(2026, 12, 31); // Donnerstag
+
+    final rolling = store.stepPeriodSummaryFor(referenceDay: ref);
+    expect(rolling.days.length, 7);
+    expect(rolling.sum, 34000);
+    expect(rolling.daysWithData, 4);
+    expect(rolling.average, 8500);
+    expect(rolling.remainingDays, 0);
+
+    final fromTuesday = store.stepPeriodSummaryFor(
+      startWeekday: DateTime.tuesday,
+      referenceDay: ref,
+    );
+    expect(fromTuesday.days.first, DateTime(2026, 12, 29));
+    expect(fromTuesday.days.last, DateTime(2027, 1, 4));
+    expect(fromTuesday.elapsedDays.length, 3);
+    expect(fromTuesday.remainingDays, 4);
+    expect(fromTuesday.sum, 24000);
+    expect(fromTuesday.average, 8000);
+  });
+
+  testWidgets('Steps card on Fortschritt opens settings sheet for weekday start, average, and period goal',
+      (tester) async {
+    _setupMocks(tester);
+    final today = dayOnly(DateTime.now());
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
+    final store = FitnessStore()
+      ..loading = false
+      ..startTab = AppStartTab.progress
+      ..healthConnectEnabled = true
+      ..healthStepsPerDay = {
+        healthDayKey(yesterday): 6000,
+        healthDayKey(today): 9000,
+      };
+
+    await tester.pumpWidget(MaterialApp(home: FitnessShell(store: store)));
+    await tester.pumpAndSettle();
+
+    final stepsCard = find.byKey(const Key('steps-card'));
+    await tester.scrollUntilVisible(
+      stepsCard,
+      150,
+      scrollable: find.descendant(
+        of: find.byType(ProgressPage),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    await tester.ensureVisible(stepsCard);
+    await tester.pumpAndSettle();
+    expect(stepsCard, findsOneWidget);
+    expect(find.textContaining('Ø 7.500 / Tag'), findsOneWidget);
+
+    await tester.tap(stepsCard);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Schritte & Ziel'), findsOneWidget);
+    expect(find.text('Durchschnitt'), findsOneWidget);
+
+    final tuesdayChip = find.text('Dienstag');
+    await tester.ensureVisible(tuesdayChip);
+    await tester.pumpAndSettle();
+    await tester.tap(tuesdayChip);
+    await tester.pumpAndSettle();
+
+    final goalField = find.byKey(const Key('steps-goal-field'));
+    await tester.ensureVisible(goalField);
+    await tester.pumpAndSettle();
+    await tester.enterText(goalField, '50000');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Zeitraumziel: 50.000 Schritte'), findsOneWidget);
+
+    final saveButton = find.byKey(const Key('steps-save-button'));
+    await tester.ensureVisible(saveButton);
+    await tester.pumpAndSettle();
+    await tester.tap(saveButton);
+    await tester.pumpAndSettle();
+
+    expect(store.stepSumStartWeekday, DateTime.tuesday);
+    expect(store.stepPeriodGoal, 50000);
+    expect(find.textContaining('Ab Dienstag'), findsOneWidget);
+    expect(find.textContaining('/ 50.000'), findsOneWidget);
+  });
 }
+

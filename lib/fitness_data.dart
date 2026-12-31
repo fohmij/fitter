@@ -324,6 +324,26 @@ class WorkoutTemplate {
   );
 }
 
+class StepPeriodSummary {
+  final List<DateTime> days;
+  final List<DateTime> elapsedDays;
+  final int? startWeekday;
+  final int sum;
+  final int average;
+  final int daysWithData;
+
+  const StepPeriodSummary({
+    required this.days,
+    required this.elapsedDays,
+    required this.startWeekday,
+    required this.sum,
+    required this.average,
+    required this.daysWithData,
+  });
+
+  int get remainingDays => days.length - elapsedDays.length;
+}
+
 class FitnessStore extends ChangeNotifier {
   FitnessStore({HealthConnectReader? healthReader})
       : _healthReader = healthReader ?? HealthConnectReader();
@@ -413,10 +433,90 @@ class FitnessStore extends ChangeNotifier {
   DateTime? healthLastSyncAt;
   bool healthSyncBusy = false;
   String? healthSyncMessage;
+  /// Start-Wochentag für die Schritt-Summe (1 = Mo .. 7 = So, null = letzte 7 Tage).
+  int? stepSumStartWeekday;
+  /// Optionales Gesamtziel (Schritte) für den gewählten Zeitraum.
+  int? stepPeriodGoal;
   final HealthConnectReader _healthReader;
 
   int? stepsOn(DateTime day) => healthStepsPerDay[healthDayKey(day)];
   int get stepsToday => stepsOn(DateTime.now()) ?? 0;
+
+  /// Berechnet Tage, Summe, Durchschnitt und Label für den aktuellen Schritt-Zeitraum.
+  StepPeriodSummary stepPeriodSummaryFor({
+    int? startWeekday,
+    DateTime? referenceDay,
+  }) {
+    final today = dayOnly(referenceDay ?? DateTime.now());
+    final validWeekday = startWeekday != null &&
+            startWeekday >= DateTime.monday &&
+            startWeekday <= DateTime.sunday
+        ? startWeekday
+        : null;
+    final List<DateTime> days;
+    final List<DateTime> elapsedDays;
+    if (validWeekday == null) {
+      days = [
+        for (var i = 6; i >= 0; i--)
+          DateTime(today.year, today.month, today.day - i),
+      ];
+      elapsedDays = days;
+    } else {
+      final daysSinceStart = (today.weekday - validWeekday + 7) % 7;
+      final start = DateTime(today.year, today.month, today.day - daysSinceStart);
+      days = [
+        for (var i = 0; i < 7; i++)
+          DateTime(start.year, start.month, start.day + i),
+      ];
+      elapsedDays = [
+        for (var i = 0; i <= daysSinceStart; i++)
+          DateTime(start.year, start.month, start.day + i),
+      ];
+    }
+    var sum = 0;
+    var daysWithData = 0;
+    for (final day in elapsedDays) {
+      final count = stepsOn(day);
+      if (count != null) {
+        sum += count;
+        daysWithData++;
+      }
+    }
+    final average = daysWithData > 0 ? (sum / daysWithData).round() : 0;
+    return StepPeriodSummary(
+      days: days,
+      elapsedDays: elapsedDays,
+      startWeekday: validWeekday,
+      sum: sum,
+      average: average,
+      daysWithData: daysWithData,
+    );
+  }
+
+  StepPeriodSummary stepPeriodSummary([DateTime? referenceDay]) =>
+      stepPeriodSummaryFor(
+        startWeekday: stepSumStartWeekday,
+        referenceDay: referenceDay,
+      );
+
+  void setStepSummarySettings({int? startWeekday, int? periodGoal}) {
+    final validWeekday = startWeekday != null &&
+            startWeekday >= DateTime.monday &&
+            startWeekday <= DateTime.sunday
+        ? startWeekday
+        : null;
+    final validGoal = periodGoal != null &&
+            periodGoal >= 1 &&
+            periodGoal <= 10000000
+        ? periodGoal
+        : null;
+    if (validWeekday == stepSumStartWeekday && validGoal == stepPeriodGoal) {
+      return;
+    }
+    stepSumStartWeekday = validWeekday;
+    stepPeriodGoal = validGoal;
+    _commit();
+  }
 
   AppAppearance appearance = AppAppearance.system;
   AppStartTab startTab = AppStartTab.track;
@@ -477,6 +577,18 @@ class FitnessStore extends ChangeNotifier {
         : <String, int>{};
     healthLastSyncAt = DateTime.tryParse(
       j['healthLastSyncAt'] as String? ?? '');
+    final savedStepStart = (j['stepSumStartWeekday'] as num?)?.toInt();
+    stepSumStartWeekday = savedStepStart != null &&
+            savedStepStart >= DateTime.monday &&
+            savedStepStart <= DateTime.sunday
+        ? savedStepStart
+        : null;
+    final savedStepGoal = (j['stepPeriodGoal'] as num?)?.toInt();
+    stepPeriodGoal = savedStepGoal != null &&
+            savedStepGoal >= 1 &&
+            savedStepGoal <= 10000000
+        ? savedStepGoal
+        : null;
     hiddenProgressSections = (j['hiddenProgressSections'] as List? ?? [])
         .whereType<String>()
         .where(defaultProgressSectionOrder.contains).toSet();
@@ -630,6 +742,8 @@ class FitnessStore extends ChangeNotifier {
       'healthStepsPerDay': healthStepsPerDay,
       'healthExcludedBikeDays': healthExcludedBikeDays.toList(),
       'healthLastSyncAt': healthLastSyncAt?.toIso8601String(),
+      'stepSumStartWeekday': stepSumStartWeekday,
+      'stepPeriodGoal': stepPeriodGoal,
       'appearance': appearance.name,
       'startTab': startTab.name,
       'customSports': customSports,

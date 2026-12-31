@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'fitness_data.dart';
 import 'fitness_forms.dart';
 import 'fitness_ui.dart';
@@ -2412,78 +2413,159 @@ class _ProgressPageState extends State<ProgressPage> {
     );
   }
 
+  void _openStepsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: cardColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (_) => _StepsSummarySheet(store: widget.store),
+    );
+  }
+
   Widget _buildStepsCard() {
     final store = widget.store;
     final today = dayOnly(DateTime.now());
-    final lastDays = <DateTime>[
-      for (var i = 6; i >= 0; i--)
-        DateTime(today.year, today.month, today.day - i),
-    ];
-    final highest = lastDays.map((day) => store.stepsOn(day) ?? 0)
+    final summary = store.stepPeriodSummary(today);
+    final periodLabel = summary.startWeekday == null
+        ? 'Letzte 7 Tage'
+        : 'Ab ${weekdayNames[summary.startWeekday! - 1]}';
+    final highest = summary.days
+        .map((day) => day.isAfter(today) ? 0 : (store.stepsOn(day) ?? 0))
         .fold<int>(1, (maximum, value) => math.max(maximum, value));
-    final weekSum = lastDays.fold<int>(0,
-      (sum, day) => sum + (store.stepsOn(day) ?? 0));
-    return WhiteCard(child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        Icon(Icons.directions_walk_rounded, color: ink, size: 25),
-        const SizedBox(width: 12),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(store.healthStepsPerDay.isEmpty && !store.healthConnectEnabled
-                ? 'Noch nicht verbunden' : 'Heute',
-              style: TextStyle(color: muted, fontSize: 12)),
-            Text(store.stepsOn(today) == null ? '–' : formatSteps(store.stepsToday),
-              style: TextStyle(fontSize: 29, fontWeight: FontWeight.w900,
-                color: ink)),
-          ])),
-        Text('Schritte', style: TextStyle(color: muted, fontSize: 12)),
-      ]),
-      const SizedBox(height: 15),
-      Text('Letzte 7 Tage · ${formatSteps(weekSum)} Schritte',
-        style: TextStyle(fontWeight: FontWeight.w700, color: ink,
-          fontSize: 13)),
-      const SizedBox(height: 15),
-      for (final day in lastDays) ...[
-        Row(children: [
-          SizedBox(width: 29, child: Text(weekdays[day.weekday - 1],
-            style: TextStyle(color: muted, fontSize: 12))),
-          Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: (store.stepsOn(day) ?? 0) / highest,
-              minHeight: 8,
-              backgroundColor: border,
-              valueColor: AlwaysStoppedAnimation<Color>(
-                sameDay(day, today) ? ink : muted.withValues(alpha: .55)),
-            ))),
-          const SizedBox(width: 12),
-          SizedBox(width: 64, child: Text(store.stepsOn(day) == null
-              ? '–' : formatSteps(store.stepsOn(day)!),
-            textAlign: TextAlign.right,
-            style: TextStyle(color: ink, fontSize: 12,
-              fontWeight: FontWeight.w600))),
-        ]),
-        if (day != lastDays.last) const SizedBox(height: 9),
-      ],
-      if (store.healthStepsPerDay.isEmpty) ...[
-        const SizedBox(height: 13),
-        Text('Schritte werden aus Health Connect übernommen und '
-            'nicht als Aktivitäten gezählt.',
-          style: TextStyle(color: muted, fontSize: 12)),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.settings_outlined, size: 17),
-          label: const Text('Health Connect einrichten'),
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) =>
-              SettingsPage(store: store))),
+    final goal = store.stepPeriodGoal;
+    final goalProgress = goal != null ? (summary.sum / goal).clamp(0.0, 1.0) : 0.0;
+    final goalPercent = goal != null ? ((summary.sum / goal) * 100).round() : 0;
+    final goalReached = goal != null && summary.sum >= goal;
+    final primary = Theme.of(context).colorScheme.primary;
+    return Material(
+      color: cardColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const Key('steps-card'),
+        onTap: _openStepsSheet,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Icon(Icons.directions_walk_rounded, color: ink, size: 25),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(store.healthStepsPerDay.isEmpty && !store.healthConnectEnabled
+                        ? 'Noch nicht verbunden' : 'Heute',
+                      style: TextStyle(color: muted, fontSize: 12)),
+                    Text(store.stepsOn(today) == null ? '–' : formatSteps(store.stepsToday),
+                      style: TextStyle(fontSize: 29, fontWeight: FontWeight.w900,
+                        color: ink)),
+                  ])),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('Schritte', style: TextStyle(color: muted, fontSize: 12)),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right_rounded, color: muted, size: 18),
+                ]),
+              ]),
+              const SizedBox(height: 15),
+              Row(children: [
+                Expanded(child: Text('$periodLabel · ${formatSteps(summary.sum)} Schritte',
+                  style: TextStyle(fontWeight: FontWeight.w700, color: ink,
+                    fontSize: 13))),
+                const SizedBox(width: 8),
+                Text('Ø ${formatSteps(summary.average)} / Tag',
+                  style: TextStyle(color: muted, fontSize: 12,
+                    fontWeight: FontWeight.w600)),
+              ]),
+              if (goal != null) ...[
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(child: Text(
+                    'Ziel: ${formatSteps(summary.sum)} / ${formatSteps(goal)}',
+                    style: TextStyle(color: muted, fontSize: 12,
+                      fontWeight: FontWeight.w600))),
+                  Text(goalReached ? '$goalPercent % · Erreicht' : '$goalPercent %',
+                    style: TextStyle(
+                      color: goalReached ? primary : ink,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700)),
+                ]),
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(5),
+                  child: LinearProgressIndicator(
+                    value: goalProgress,
+                    minHeight: 7,
+                    backgroundColor: border,
+                    valueColor: AlwaysStoppedAnimation<Color>(primary),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 15),
+              for (final day in summary.days) ...[
+                Builder(builder: (_) {
+                  final isFuture = day.isAfter(today);
+                  final daySteps = isFuture ? null : store.stepsOn(day);
+                  final isToday = sameDay(day, today);
+                  return Row(children: [
+                    SizedBox(width: 29, child: Text(weekdays[day.weekday - 1],
+                      style: TextStyle(
+                        color: isFuture
+                            ? muted.withValues(alpha: .45)
+                            : (isToday ? ink : muted),
+                        fontSize: 12,
+                        fontWeight: isToday ? FontWeight.w700 : FontWeight.normal))),
+                    Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: (daySteps ?? 0) / highest,
+                        minHeight: 8,
+                        backgroundColor: isFuture
+                            ? border.withValues(alpha: .55)
+                            : border,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          isToday ? ink : muted.withValues(alpha: .55)),
+                      ))),
+                    const SizedBox(width: 12),
+                    SizedBox(width: 64, child: Text(daySteps == null
+                        ? '–' : formatSteps(daySteps),
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        color: isFuture ? muted.withValues(alpha: .45) : ink,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600))),
+                  ]);
+                }),
+                if (day != summary.days.last) const SizedBox(height: 9),
+              ],
+              if (store.healthStepsPerDay.isEmpty) ...[
+                const SizedBox(height: 13),
+                Text('Schritte werden aus Health Connect übernommen und '
+                    'nicht als Aktivitäten gezählt.',
+                  style: TextStyle(color: muted, fontSize: 12)),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.settings_outlined, size: 17),
+                  label: const Text('Health Connect einrichten'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) =>
+                      SettingsPage(store: store))),
+                ),
+              ],
+              if (store.healthSyncBusy) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(minHeight: 2),
+              ],
+            ],
+          ),
         ),
-      ],
-      if (store.healthSyncBusy) ...[
-        const SizedBox(height: 12),
-        const LinearProgressIndicator(minHeight: 2),
-      ],
-    ]));
+      ),
+    );
   }
 
   Widget _buildReorderView() {
@@ -3254,3 +3336,248 @@ class RecordRow extends StatelessWidget {
     ]),
   );
 }
+
+class _StepsSummarySheet extends StatefulWidget {
+  final FitnessStore store;
+
+  const _StepsSummarySheet({required this.store});
+
+  @override
+  State<_StepsSummarySheet> createState() => _StepsSummarySheetState();
+}
+
+class _StepsSummarySheetState extends State<_StepsSummarySheet> {
+  static const List<int> _quickGoals = [30000, 50000, 70000, 100000];
+  int? _startWeekday;
+  late final TextEditingController _goalController;
+
+  @override
+  void initState() {
+    super.initState();
+    _startWeekday = widget.store.stepSumStartWeekday;
+    _goalController = TextEditingController(
+      text: widget.store.stepPeriodGoal?.toString() ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _goalController.dispose();
+    super.dispose();
+  }
+
+  int? _parseGoal(String raw) {
+    final cleaned = raw.trim().replaceAll('.', '').replaceAll(' ', '');
+    if (cleaned.isEmpty) return null;
+    final value = int.tryParse(cleaned);
+    if (value == null || value < 1 || value > 10000000) return null;
+    return value;
+  }
+
+  void _save() {
+    final goalText = _goalController.text.trim();
+    final goal = _parseGoal(goalText);
+    if (goalText.isNotEmpty && goal == null) return;
+    FocusScope.of(context).unfocus();
+    widget.store.setStepSummarySettings(
+      startWeekday: _startWeekday,
+      periodGoal: goal,
+    );
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = widget.store.stepPeriodSummaryFor(
+      startWeekday: _startWeekday,
+    );
+    final goalText = _goalController.text.trim();
+    final goal = _parseGoal(goalText);
+    final goalInvalid = goalText.isNotEmpty && goal == null;
+    final periodLabel = _startWeekday == null
+        ? 'Letzte 7 Tage'
+        : 'Ab ${weekdayNames[_startWeekday! - 1]}';
+    final rangeLabel =
+        '${shortDate(summary.days.first)} – ${shortDate(summary.days.last)}';
+    final primary = Theme.of(context).colorScheme.primary;
+    final goalProgress = goal != null ? (summary.sum / goal).clamp(0.0, 1.0) : 0.0;
+    final goalPercent = goal != null ? ((summary.sum / goal) * 100).round() : 0;
+    final remaining = goal != null ? math.max(0, goal - summary.sum) : 0;
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        4,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 24,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Schritte & Ziel',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: ink)),
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('$periodLabel · $rangeLabel',
+                  style: TextStyle(color: muted, fontSize: 12,
+                    fontWeight: FontWeight.w600)),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Summe',
+                            style: TextStyle(color: muted, fontSize: 12)),
+                          const SizedBox(height: 2),
+                          Text(formatSteps(summary.sum),
+                            style: TextStyle(fontSize: 22,
+                              fontWeight: FontWeight.w900, color: ink)),
+                          Text('Schritte',
+                            style: TextStyle(color: muted, fontSize: 11)),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Durchschnitt',
+                            style: TextStyle(color: muted, fontSize: 12)),
+                          const SizedBox(height: 2),
+                          Text('Ø ${formatSteps(summary.average)}',
+                            style: TextStyle(fontSize: 22,
+                              fontWeight: FontWeight.w900, color: ink)),
+                          Text(
+                            summary.daysWithData > 0
+                                ? 'Schritte / Tag (${summary.daysWithData} ${summary.daysWithData == 1 ? 'Tag' : 'Tage'})'
+                                : 'Schritte / Tag',
+                            style: TextStyle(color: muted, fontSize: 11)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (goal != null) ...[
+                  const SizedBox(height: 14),
+                  Row(children: [
+                    Expanded(
+                      child: Text(
+                        'Zeitraumziel: ${formatSteps(goal)} Schritte',
+                        style: TextStyle(color: ink, fontSize: 12,
+                          fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    Text('$goalPercent %',
+                      style: TextStyle(
+                        color: summary.sum >= goal ? primary : ink,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800)),
+                  ]),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(5),
+                    child: LinearProgressIndicator(
+                      value: goalProgress,
+                      minHeight: 7,
+                      backgroundColor: border,
+                      valueColor: AlwaysStoppedAnimation<Color>(primary),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    summary.sum >= goal
+                        ? 'Ziel erreicht (+${formatSteps(summary.sum - goal)} Schritte)'
+                        : summary.remainingDays > 0
+                            ? 'Noch ${formatSteps(remaining)} Schritte · Ø ${formatSteps((remaining / summary.remainingDays).ceil())} / Resttag'
+                            : 'Noch ${formatSteps(remaining)} Schritte bis zum Ziel',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          Text('Summe berechnen ab',
+            style: TextStyle(fontWeight: FontWeight.w800, color: ink, fontSize: 14)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('Letzte 7 Tage'),
+                selected: _startWeekday == null,
+                onSelected: (_) => setState(() => _startWeekday = null),
+              ),
+              for (var day = DateTime.monday; day <= DateTime.sunday; day++)
+                ChoiceChip(
+                  label: Text(weekdayNames[day - 1]),
+                  selected: _startWeekday == day,
+                  onSelected: (_) => setState(() => _startWeekday = day),
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Text('Zeitraumziel (Schritte)',
+            style: TextStyle(fontWeight: FontWeight.w800, color: ink, fontSize: 14)),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('steps-goal-field'),
+            controller: _goalController,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: 'z. B. 50000 (leer = kein Ziel)',
+              errorText: goalInvalid ? 'Bitte eine gültige Zahl ab 1 eingeben.' : null,
+              suffixIcon: _goalController.text.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      tooltip: 'Ziel entfernen',
+                      onPressed: () => setState(() => _goalController.clear()),
+                    )
+                  : null,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final preset in _quickGoals)
+                ActionChip(
+                  label: Text(formatSteps(preset)),
+                  onPressed: () => setState(() {
+                    _goalController.text = preset.toString();
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              key: const Key('steps-save-button'),
+              onPressed: goalInvalid ? null : _save,
+              child: const Text('Speichern'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+

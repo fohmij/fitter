@@ -93,13 +93,10 @@ class HealthConnectReader {
   Future<bool> requestAccess() async {
     await _configure();
     if (!await _health.isHealthConnectAvailable()) return false;
-    // Laufzeitberechtigungen best-effort anfragen, aber niemals den eigentlichen
+    // Aktivitätserkennung best-effort anfragen, aber niemals den eigentlichen
     // Health-Connect-Berechtigungsdialog blockieren.
     try {
       await Permission.activityRecognition.request();
-    } catch (_) {}
-    try {
-      await Permission.location.request();
     } catch (_) {}
     final granted = await _health.requestAuthorization(
       _allTypes,

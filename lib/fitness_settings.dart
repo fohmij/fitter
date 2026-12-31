@@ -577,9 +577,7 @@ class _SettingsPageState extends State<SettingsPage> {
         Text('Tägliche Schritte werden im Fortschritt und bei Tracken '
             'angezeigt – nicht als Aktivitäten. Mehrere Radtouren '
             'am gleichen Tag werden zu einer Radfahren-Aktivität addiert. '
-            'Es werden nur Daten gelesen, nichts an Health Connect gesendet. '
-            'Android kann für Trainingsstrecken zusätzlich nach einer '
-            'Standortfreigabe fragen; Fitter zeichnet keine GPS-Route auf.',
+            'Es werden nur Daten gelesen, nichts an Health Connect gesendet.',
           style: TextStyle(color: muted, fontSize: 12, height: 1.4)),
         const SizedBox(height: 13),
         if (syncDate != null) Text('Zuletzt synchronisiert: '

@@ -64,7 +64,11 @@ class FitnessBackup {
     try {
       probe._applyData(data);
       final canonical = probe._snapshot();
-      const optionalKeys = {'startTab'};
+      const optionalKeys = {
+        'startTab',
+        'stepSumStartWeekday',
+        'stepPeriodGoal',
+      };
       for (final key in canonical.keys) {
         final value = canonical[key];
         if (!data.containsKey(key)) {

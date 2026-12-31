@@ -44,6 +44,8 @@ void main() {
       ]
       ..weights = [WeightEntry(id: 'w', date: date, kg: 73.2, note: 'Früh')]
       ..healthStepsPerDay = {'2026-12-14': 2500}
+      ..stepSumStartWeekday = DateTime.tuesday
+      ..stepPeriodGoal = 50000
       ..challenges = [
         ChallengeEntry(
             id: 'c', title: 'Test', startedAt: date, durationMinutes: 45)
@@ -65,6 +67,8 @@ void main() {
     expect(fresh.weeklyGoal, 6);
     expect(fresh.startTab, AppStartTab.progress);
     expect(fresh.healthStepsPerDay, source.healthStepsPerDay);
+    expect(fresh.stepSumStartWeekday, DateTime.tuesday);
+    expect(fresh.stepPeriodGoal, 50000);
     expect((await SharedPreferences.getInstance()).getInt(rounds), 17);
     expect(jsonDecode(await fresh.createBackup())['backup']['data'],
         jsonDecode(raw)['backup']['data']);
