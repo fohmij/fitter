@@ -16,11 +16,15 @@ class OnDeviceAiStatusInfo {
   final OnDeviceAiAvailability availability;
   final String? modelName;
   final String? message;
+  final int downloadedBytes;
+  final int totalBytes;
 
   const OnDeviceAiStatusInfo({
     required this.availability,
     this.modelName,
     this.message,
+    this.downloadedBytes = 0,
+    this.totalBytes = 0,
   });
 }
 
@@ -204,7 +208,9 @@ class OnDeviceAiClient {
   }
 
   Future<OnDeviceAiStatusInfo> downloadModel({
-    void Function(int bytes)? onProgress,
+    bool forceRestart = false,
+    void Function(int downloadedBytes, int totalBytes, String? detail)?
+        onProgress,
   }) async {
     if (!_isAndroid) {
       return const OnDeviceAiStatusInfo(
@@ -215,13 +221,19 @@ class OnDeviceAiClient {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'downloadProgress' && onProgress != null) {
         final args = call.arguments;
-        if (args is Map && args['bytes'] is num) {
-          onProgress((args['bytes'] as num).toInt());
+        if (args is Map) {
+          final downloaded = (args['bytes'] as num?)?.toInt() ?? 0;
+          final total = (args['totalBytes'] as num?)?.toInt() ?? 0;
+          final detail = args['detail'] as String?;
+          onProgress(downloaded, total, detail);
         }
       }
     });
     try {
-      final raw = await _channel.invokeMapMethod<String, dynamic>('download');
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'download',
+        <String, Object>{'forceRestart': forceRestart},
+      );
       return _statusFromMap(raw);
     } on PlatformException catch (error) {
       return OnDeviceAiStatusInfo(
@@ -230,6 +242,24 @@ class OnDeviceAiClient {
       );
     } finally {
       _channel.setMethodCallHandler(null);
+    }
+  }
+
+  Future<OnDeviceAiStatusInfo> warmup() async {
+    if (!_isAndroid) {
+      return const OnDeviceAiStatusInfo(
+        availability: OnDeviceAiAvailability.unavailable,
+        message: 'Nur auf unterstützten Android-Geräten verfügbar.',
+      );
+    }
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>('warmup');
+      return _statusFromMap(raw);
+    } on PlatformException catch (error) {
+      return OnDeviceAiStatusInfo(
+        availability: OnDeviceAiAvailability.downloading,
+        message: error.message ?? 'Modell konnte noch nicht gestartet werden.',
+      );
     }
   }
 
@@ -261,6 +291,8 @@ class OnDeviceAiClient {
     final status = raw?['status'] as String?;
     final modelName = raw?['modelName'] as String?;
     final error = raw?['error'] as String?;
+    final downloadedBytes = (raw?['downloadedBytes'] as num?)?.toInt() ?? 0;
+    final totalBytes = (raw?['totalBytes'] as num?)?.toInt() ?? 0;
     final availability = switch (status) {
       'available' => OnDeviceAiAvailability.available,
       'downloadable' => OnDeviceAiAvailability.downloadable,
@@ -271,6 +303,8 @@ class OnDeviceAiClient {
       availability: availability,
       modelName: modelName,
       message: error,
+      downloadedBytes: downloadedBytes,
+      totalBytes: totalBytes,
     );
   }
 }

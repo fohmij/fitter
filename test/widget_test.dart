@@ -539,20 +539,65 @@ void main() {
     expect(store.weights.single.kg, 78.5);
     expect(store.weights.single.timeOfDay, WeightTimeOfDay.morning);
   });
+
+  testWidgets('AI assistant downloading state offers status check and warmup recovery',
+      (tester) async {
+    _setupMocks(tester);
+    final fakeAi = _FakeOnDeviceAiClient(
+      status: const OnDeviceAiStatusInfo(
+        availability: OnDeviceAiAvailability.downloading,
+      ),
+      warmupStatus: const OnDeviceAiStatusInfo(
+        availability: OnDeviceAiAvailability.available,
+        modelName: 'Gemini Nano',
+      ),
+      replies: const ['Alles bereit!'],
+    );
+    final store = FitnessStore()..loading = false;
+
+    await tester.pumpWidget(MaterialApp(
+      home: FitnessShell(store: store, aiClient: fakeAi),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('track-activity-fab')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('track-ai-fab')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byKey(const Key('ai-recheck-button')), findsOneWidget);
+    expect(find.byKey(const Key('ai-warmup-button')), findsOneWidget);
+    expect(find.byKey(const Key('ai-restart-download-button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('ai-warmup-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Gemini Nano · Offline bereit'), findsOneWidget);
+    expect(find.byKey(const Key('ai-warmup-button')), findsNothing);
+  });
 }
 
 class _FakeOnDeviceAiClient extends OnDeviceAiClient {
-  final OnDeviceAiStatusInfo status;
+  OnDeviceAiStatusInfo status;
+  final OnDeviceAiStatusInfo? warmupStatus;
   final List<String> replies;
   int _replyIndex = 0;
 
   _FakeOnDeviceAiClient({
     required this.status,
+    this.warmupStatus,
     required this.replies,
   });
 
   @override
   Future<OnDeviceAiStatusInfo> checkStatus() async => status;
+
+  @override
+  Future<OnDeviceAiStatusInfo> warmup() async {
+    if (warmupStatus != null) status = warmupStatus!;
+    return status;
+  }
 
   @override
   Future<String> generate(String prompt) async {
@@ -564,5 +609,6 @@ class _FakeOnDeviceAiClient extends OnDeviceAiClient {
   @override
   Future<void> cancelGeneration() async {}
 }
+
 
 

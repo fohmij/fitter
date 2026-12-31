@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'fitness_data.dart';
 import 'fitness_ui.dart';
@@ -81,7 +82,11 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
     availability: OnDeviceAiAvailability.checking,
   );
   int _downloadedBytes = 0;
+  int _totalBytes = 0;
+  String? _downloadDetail;
+  bool _warmingUp = false;
   bool _generating = false;
+  Timer? _statusPollTimer;
 
   @override
   void initState() {
@@ -91,38 +96,99 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
 
   @override
   void dispose() {
+    _statusPollTimer?.cancel();
     widget.aiClient.cancelGeneration();
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
-  Future<void> _checkStatus() async {
-    setState(() {
-      _status = const OnDeviceAiStatusInfo(
-        availability: OnDeviceAiAvailability.checking,
+  void _syncPolling() {
+    if (_status.availability == OnDeviceAiAvailability.downloading) {
+      _statusPollTimer ??= Timer.periodic(
+        const Duration(seconds: 3),
+        (_) => _checkStatus(silent: true),
       );
-    });
-    final info = await widget.aiClient.checkStatus();
-    if (!mounted) return;
-    setState(() => _status = info);
+    } else {
+      _statusPollTimer?.cancel();
+      _statusPollTimer = null;
+    }
   }
 
-  Future<void> _downloadModel() async {
+  Future<void> _checkStatus({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _status = const OnDeviceAiStatusInfo(
+          availability: OnDeviceAiAvailability.checking,
+        );
+      });
+    }
+    final info = await widget.aiClient.checkStatus();
+    if (!mounted) return;
+    setState(() {
+      _status = info;
+      if (info.downloadedBytes > 0) _downloadedBytes = info.downloadedBytes;
+      if (info.totalBytes > 0) _totalBytes = info.totalBytes;
+      if (info.message?.isNotEmpty == true) _downloadDetail = info.message;
+      if (info.availability == OnDeviceAiAvailability.available) {
+        _downloadDetail = null;
+      }
+    });
+    _syncPolling();
+  }
+
+  Future<void> _downloadModel({bool forceRestart = false}) async {
     setState(() {
       _downloadedBytes = 0;
+      _totalBytes = 0;
+      _downloadDetail = 'Starte Download über Android AICore…';
       _status = const OnDeviceAiStatusInfo(
         availability: OnDeviceAiAvailability.downloading,
       );
     });
+    _syncPolling();
     final info = await widget.aiClient.downloadModel(
-      onProgress: (bytes) {
+      forceRestart: forceRestart,
+      onProgress: (downloaded, total, detail) {
         if (!mounted) return;
-        setState(() => _downloadedBytes = bytes);
+        setState(() {
+          _downloadedBytes = downloaded;
+          if (total > 0) _totalBytes = total;
+          if (detail != null && detail.isNotEmpty) _downloadDetail = detail;
+        });
       },
     );
     if (!mounted) return;
-    setState(() => _status = info);
+    setState(() {
+      _status = info;
+      if (info.downloadedBytes > 0) _downloadedBytes = info.downloadedBytes;
+      if (info.totalBytes > 0) _totalBytes = info.totalBytes;
+      if (info.message?.isNotEmpty == true) _downloadDetail = info.message;
+      if (info.availability == OnDeviceAiAvailability.available) {
+        _downloadDetail = null;
+      }
+    });
+    _syncPolling();
+  }
+
+  Future<void> _tryWarmup() async {
+    if (_warmingUp) return;
+    setState(() {
+      _warmingUp = true;
+      _downloadDetail = 'Prüfe direkten Start von Gemini Nano…';
+    });
+    final info = await widget.aiClient.warmup();
+    if (!mounted) return;
+    setState(() {
+      _warmingUp = false;
+      _status = info;
+      if (info.message?.isNotEmpty == true) {
+        _downloadDetail = info.message;
+      } else if (info.availability == OnDeviceAiAvailability.available) {
+        _downloadDetail = null;
+      }
+    });
+    _syncPolling();
   }
 
   void _scrollToBottom() {
@@ -204,6 +270,9 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
     }
   }
 
+  String _formatMb(int bytes) =>
+      '${(bytes / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB';
+
   String _statusSubtitle() {
     return switch (_status.availability) {
       OnDeviceAiAvailability.checking => 'Prüfe Gemini Nano auf diesem Gerät…',
@@ -211,9 +280,11 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
           ? '${_status.modelName} · Offline bereit'
           : 'Gemini Nano · Offline bereit',
       OnDeviceAiAvailability.downloadable => 'Gemini Nano verfügbar · Einmaliger Download nötig',
-      OnDeviceAiAvailability.downloading => _downloadedBytes > 0
-          ? 'Lade Modell… ${(_downloadedBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
-          : 'Lade Gemini Nano über AICore…',
+      OnDeviceAiAvailability.downloading => _totalBytes > 0
+          ? 'Lade Modell… ${_formatMb(_downloadedBytes)} / ${_formatMb(_totalBytes)}'
+          : (_downloadedBytes > 0
+              ? 'Lade Modell… ${_formatMb(_downloadedBytes)}'
+              : 'AICore meldet: Download/Vorbereitung läuft…'),
       OnDeviceAiAvailability.unavailable => 'Auf diesem Gerät nicht verfügbar',
     };
   }
@@ -256,6 +327,11 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
         _status.availability == OnDeviceAiAvailability.downloading;
     final isDownloadable =
         _status.availability == OnDeviceAiAvailability.downloadable;
+    final double? progressValue = _totalBytes > 0
+        ? (_downloadedBytes / _totalBytes).clamp(0.0, 1.0)
+        : null;
+    final detailText = _downloadDetail ?? _status.message;
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
       child: Container(
@@ -270,9 +346,9 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
           children: [
             Text(
               isDownloading
-                  ? 'Gemini Nano wird heruntergeladen'
+                  ? 'AICore bereitet Gemini Nano vor'
                   : isDownloadable
-                      ? 'Modell einmalig laden'
+                      ? 'Prompt-Modell einmalig laden'
                       : 'Gemini Nano nicht verfügbar',
               style: TextStyle(
                 fontWeight: FontWeight.w800,
@@ -283,7 +359,7 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
             const SizedBox(height: 6),
             Text(
               isDownloading
-                  ? 'Android AICore lädt das lokale Modell herunter. Danach läuft der KI-Assistent komplett offline.'
+                  ? 'Auch wenn AICore das Basismodell (~3 GB) schon gespeichert hat, lädt bzw. aktiviert Android beim ersten Start noch den Prompt-API-Adapter (oft nur im WLAN oder nach einem AICore-Update im Play Store).'
                   : isDownloadable
                       ? 'Nach dem einmaligen Download über Android AICore läuft der Assistent komplett offline auf deinem Gerät.'
                       : (_status.message?.isNotEmpty == true
@@ -291,26 +367,65 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
                           : 'Google ML Kit GenAI (Gemini Nano) benötigt ein unterstütztes Android-Gerät mit aktuellem AICore und gesperrtem Bootloader.'),
               style: TextStyle(color: muted, fontSize: 12.5, height: 1.4),
             ),
+            if (detailText != null && detailText.isNotEmpty && isDownloading) ...[
+              const SizedBox(height: 8),
+              Text(
+                detailText,
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
             if (isDownloading) ...[
               const SizedBox(height: 10),
-              const LinearProgressIndicator(minHeight: 4),
+              LinearProgressIndicator(value: progressValue, minHeight: 4),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton.icon(
+                    key: const Key('ai-recheck-button'),
+                    onPressed: _warmingUp ? null : _checkStatus,
+                    icon: const Icon(Icons.refresh_rounded, size: 17),
+                    label: const Text('Status prüfen'),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const Key('ai-warmup-button'),
+                    onPressed: _warmingUp ? null : _tryWarmup,
+                    icon: const Icon(Icons.play_arrow_rounded, size: 17),
+                    label: Text(_warmingUp ? 'Starte…' : 'Trotzdem starten'),
+                  ),
+                  TextButton(
+                    key: const Key('ai-restart-download-button'),
+                    onPressed: _warmingUp
+                        ? null
+                        : () => _downloadModel(forceRestart: true),
+                    child: const Text('Neu anstoßen'),
+                  ),
+                ],
+              ),
             ] else ...[
               const SizedBox(height: 10),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
                 children: [
                   if (isDownloadable)
                     FilledButton.icon(
                       key: const Key('ai-download-button'),
-                      onPressed: _downloadModel,
+                      onPressed: () => _downloadModel(),
                       icon: const Icon(Icons.download_rounded, size: 18),
                       label: const Text('Modell laden'),
-                    )
-                  else
-                    OutlinedButton.icon(
-                      onPressed: _checkStatus,
-                      icon: const Icon(Icons.refresh_rounded, size: 18),
-                      label: const Text('Erneut prüfen'),
                     ),
+                  OutlinedButton.icon(
+                    key: const Key('ai-recheck-button'),
+                    onPressed: _checkStatus,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Erneut prüfen'),
+                  ),
                 ],
               ),
             ],
