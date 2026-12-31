@@ -576,6 +576,51 @@ void main() {
     expect(find.text('Gemini Nano · Offline bereit'), findsOneWidget);
     expect(find.byKey(const Key('ai-warmup-button')), findsNothing);
   });
+
+  testWidgets('AI assistant renders Markdown headings, lists, and inline styles cleanly',
+      (tester) async {
+    _setupMocks(tester);
+    final fakeAi = _FakeOnDeviceAiClient(
+      status: const OnDeviceAiStatusInfo(
+        availability: OnDeviceAiAvailability.available,
+        modelName: 'Gemini Nano',
+      ),
+      replies: const [
+        '### Wochenrückblick\n'
+            'Du hast diese Woche **3 Einheiten** geschafft.\n'
+            '- *Lockerer Lauf* über `5 km`\n'
+            '1. Weiter so!',
+      ],
+    );
+    final store = FitnessStore()..loading = false;
+
+    await tester.pumpWidget(MaterialApp(
+      home: FitnessShell(store: store, aiClient: fakeAi),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('track-activity-fab')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('track-ai-fab')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('ai-prompt-field')),
+      'Wie lief meine Woche?',
+    );
+    await tester.tap(find.byKey(const Key('ai-send-button')));
+    await tester.pumpAndSettle();
+
+    // Formatiert ohne rohe Markdown-Syntax.
+    expect(find.text('Wochenrückblick'), findsOneWidget);
+    expect(find.text('Du hast diese Woche 3 Einheiten geschafft.'), findsOneWidget);
+    expect(find.text('Lockerer Lauf über 5 km'), findsOneWidget);
+    expect(find.text('Weiter so!'), findsOneWidget);
+    expect(find.textContaining('###'), findsNothing);
+    expect(find.textContaining('**'), findsNothing);
+    expect(find.text('•'), findsOneWidget);
+    expect(find.text('1.'), findsOneWidget);
+  });
 }
 
 class _FakeOnDeviceAiClient extends OnDeviceAiClient {

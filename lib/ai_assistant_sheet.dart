@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'fitness_data.dart';
 import 'fitness_ui.dart';
@@ -531,10 +532,19 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
 
   Widget _buildMessageBubble(_AiChatMessage message) {
     final isUser = message.isUser;
+    final bubbleMaxWidth = math.min(
+      MediaQuery.sizeOf(context).width * 0.84,
+      380.0,
+    );
+    final textColor = isUser
+        ? Colors.white
+        : (message.isError
+            ? Theme.of(context).colorScheme.onErrorContainer
+            : ink);
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
+        constraints: BoxConstraints(maxWidth: bubbleMaxWidth),
         child: Container(
           margin: const EdgeInsets.only(bottom: 10),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
@@ -555,18 +565,20 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                message.text,
-                style: TextStyle(
-                  color: isUser
-                      ? Colors.white
-                      : (message.isError
-                          ? Theme.of(context).colorScheme.onErrorContainer
-                          : ink),
-                  fontSize: 14,
-                  height: 1.4,
+              if (isUser || message.isError)
+                Text(
+                  message.text,
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 14,
+                    height: 1.4,
+                  ),
+                )
+              else
+                _AiFormattedMarkdown(
+                  text: message.text,
+                  textColor: textColor,
                 ),
-              ),
               if (!isUser && message.proposal != null)
                 _buildProposalCard(message),
             ],
@@ -756,3 +768,304 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
     );
   }
 }
+
+/// Leichtgewichtiger Markdown-Renderer für KI-Antworten (Überschriften,
+/// Aufzählungen, nummerierte Listen, Fett/Kursiv, Inline-Code, Zitate, Codeblöcke).
+class _AiFormattedMarkdown extends StatelessWidget {
+  final String text;
+  final Color textColor;
+
+  const _AiFormattedMarkdown({
+    required this.text,
+    required this.textColor,
+  });
+
+  static final RegExp _headingRegex = RegExp(r'^(#{1,4})\s+(.+)$');
+  static final RegExp _bulletRegex = RegExp(r'^(\s*)[-*•]\s+(.+)$');
+  static final RegExp _orderedRegex = RegExp(r'^(\s*)(\d+)[.)]\s+(.+)$');
+  static final RegExp _quoteRegex = RegExp(r'^>\s?(.*)$');
+  static final RegExp _ruleRegex = RegExp(r'^(?:[-*_]\s*){3,}$');
+  static final RegExp _inlineRegex = RegExp(
+    r'(`[^`\n]+`|\*\*[^*\n]+?\*\*|__[^_\n]+?__|\*[^*\n]+?\*|(?<!\w)_[^_\n]+?_(?!\w))',
+  );
+
+  List<InlineSpan> _parseInline(
+    String input,
+    TextStyle baseStyle,
+  ) {
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in _inlineRegex.allMatches(input)) {
+      if (match.start > cursor) {
+        spans.add(TextSpan(text: input.substring(cursor, match.start)));
+      }
+      final token = match.group(0)!;
+      if (token.startsWith('`') && token.endsWith('`') && token.length >= 2) {
+        spans.add(TextSpan(
+          text: token.substring(1, token.length - 1),
+          style: baseStyle.copyWith(
+            fontFamily: 'monospace',
+            fontSize: (baseStyle.fontSize ?? 14) - 1,
+            fontWeight: FontWeight.w600,
+            backgroundColor: softBlue,
+          ),
+        ));
+      } else if ((token.startsWith('**') && token.endsWith('**')) ||
+          (token.startsWith('__') && token.endsWith('__'))) {
+        spans.add(TextSpan(
+          text: token.substring(2, token.length - 2),
+          style: baseStyle.copyWith(fontWeight: FontWeight.w800),
+        ));
+      } else if ((token.startsWith('*') && token.endsWith('*')) ||
+          (token.startsWith('_') && token.endsWith('_'))) {
+        spans.add(TextSpan(
+          text: token.substring(1, token.length - 1),
+          style: baseStyle.copyWith(fontStyle: FontStyle.italic),
+        ));
+      } else {
+        spans.add(TextSpan(text: token));
+      }
+      cursor = match.end;
+    }
+    if (cursor < input.length) {
+      spans.add(TextSpan(text: input.substring(cursor)));
+    }
+    return spans;
+  }
+
+  Widget _richLine(String line, TextStyle style) => Text.rich(
+        TextSpan(style: style, children: _parseInline(line, style)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final baseStyle = TextStyle(
+      color: textColor,
+      fontSize: 14,
+      height: 1.45,
+    );
+    final lines = text.replaceAll('\r\n', '\n').split('\n');
+    final blocks = <Widget>[];
+    var i = 0;
+
+    void addBlock(Widget widget, {double topSpacing = 6}) {
+      if (blocks.isNotEmpty) {
+        blocks.add(SizedBox(height: topSpacing));
+      }
+      blocks.add(widget);
+    }
+
+    while (i < lines.length) {
+      final rawLine = lines[i];
+      final trimmed = rawLine.trim();
+
+      if (trimmed.isEmpty) {
+        i++;
+        continue;
+      }
+
+      if (trimmed.startsWith('```')) {
+        i++;
+        final codeLines = <String>[];
+        while (i < lines.length && !lines[i].trim().startsWith('```')) {
+          codeLines.add(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++;
+        addBlock(
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: border),
+            ),
+            child: Text(
+              codeLines.join('\n').trimRight(),
+              style: TextStyle(
+                color: textColor,
+                fontFamily: 'monospace',
+                fontSize: 12.5,
+                height: 1.4,
+              ),
+            ),
+          ),
+          topSpacing: 8,
+        );
+        continue;
+      }
+
+      if (_ruleRegex.hasMatch(trimmed)) {
+        addBlock(Divider(height: 12, thickness: 1, color: border), topSpacing: 4);
+        i++;
+        continue;
+      }
+
+      final headingMatch = _headingRegex.firstMatch(trimmed);
+      if (headingMatch != null) {
+        final level = headingMatch.group(1)!.length;
+        final headingText = headingMatch.group(2)!.trim();
+        final headingStyle = baseStyle.copyWith(
+          fontSize: level <= 2 ? 15.5 : 14.5,
+          fontWeight: FontWeight.w800,
+          height: 1.3,
+        );
+        addBlock(_richLine(headingText, headingStyle), topSpacing: 9);
+        i++;
+        continue;
+      }
+
+      final bulletMatch = _bulletRegex.firstMatch(rawLine);
+      if (bulletMatch != null) {
+        final listItems = <Widget>[];
+        while (i < lines.length) {
+          final match = _bulletRegex.firstMatch(lines[i]);
+          if (match == null) break;
+          final indentSpaces = match.group(1)!.length;
+          final indentLevel = (indentSpaces ~/ 2).clamp(0, 3);
+          final content = match.group(2)!.trim();
+          listItems.add(
+            Padding(
+              padding: EdgeInsets.only(
+                left: indentLevel * 12.0,
+                bottom: 4,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1, right: 8),
+                    child: Text(
+                      indentLevel == 0 ? '•' : '◦',
+                      style: TextStyle(
+                        color: indentLevel == 0 ? primary : muted,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 14,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                  Expanded(child: _richLine(content, baseStyle)),
+                ],
+              ),
+            ),
+          );
+          i++;
+        }
+        addBlock(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: listItems,
+          ),
+          topSpacing: 6,
+        );
+        continue;
+      }
+
+      final orderedMatch = _orderedRegex.firstMatch(rawLine);
+      if (orderedMatch != null) {
+        final listItems = <Widget>[];
+        while (i < lines.length) {
+          final match = _orderedRegex.firstMatch(lines[i]);
+          if (match == null) break;
+          final indentSpaces = match.group(1)!.length;
+          final indentLevel = (indentSpaces ~/ 2).clamp(0, 3);
+          final number = match.group(2)!;
+          final content = match.group(3)!.trim();
+          listItems.add(
+            Padding(
+              padding: EdgeInsets.only(
+                left: indentLevel * 12.0,
+                bottom: 4,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 24,
+                    child: Text(
+                      '$number.',
+                      style: TextStyle(
+                        color: primary,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                        height: 1.45,
+                      ),
+                    ),
+                  ),
+                  Expanded(child: _richLine(content, baseStyle)),
+                ],
+              ),
+            ),
+          );
+          i++;
+        }
+        addBlock(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: listItems,
+          ),
+          topSpacing: 6,
+        );
+        continue;
+      }
+
+      final quoteMatch = _quoteRegex.firstMatch(trimmed);
+      if (quoteMatch != null) {
+        final quoteLines = <String>[];
+        while (i < lines.length) {
+          final match = _quoteRegex.firstMatch(lines[i].trim());
+          if (match == null) break;
+          quoteLines.add(match.group(1)!.trim());
+          i++;
+        }
+        addBlock(
+          Container(
+            padding: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(color: primary.withValues(alpha: .6), width: 3),
+              ),
+            ),
+            child: _richLine(
+              quoteLines.join('\n'),
+              baseStyle.copyWith(color: muted, fontStyle: FontStyle.italic),
+            ),
+          ),
+          topSpacing: 6,
+        );
+        continue;
+      }
+
+      // Regulärer Absatz: aufeinanderfolgende Textzeilen zusammenfassen.
+      final paragraphLines = <String>[];
+      while (i < lines.length) {
+        final current = lines[i];
+        final currentTrimmed = current.trim();
+        if (currentTrimmed.isEmpty ||
+            currentTrimmed.startsWith('```') ||
+            _ruleRegex.hasMatch(currentTrimmed) ||
+            _headingRegex.hasMatch(currentTrimmed) ||
+            _bulletRegex.hasMatch(current) ||
+            _orderedRegex.hasMatch(current) ||
+            _quoteRegex.hasMatch(currentTrimmed)) {
+          break;
+        }
+        paragraphLines.add(currentTrimmed);
+        i++;
+      }
+      addBlock(_richLine(paragraphLines.join('\n'), baseStyle), topSpacing: 7);
+    }
+
+    if (blocks.isEmpty) {
+      return Text(text, style: baseStyle);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: blocks,
+    );
+  }
+}
+
