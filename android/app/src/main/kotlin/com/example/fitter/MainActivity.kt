@@ -10,9 +10,15 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
+    private var onDeviceAiBridge: OnDeviceAiBridge? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         BackupDocuments(this).register(MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fitter/backup"))
+        onDeviceAiBridge?.close()
+        onDeviceAiBridge = OnDeviceAiBridge().also { bridge ->
+            bridge.register(MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fitter/on_device_ai"))
+        }
         // Synchronisiert die Challenges für Android-Homescreen-Widgets.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fitter/challenge_widget")
             .setMethodCallHandler { call, result ->
@@ -82,5 +88,11 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onDestroy() {
+        onDeviceAiBridge?.close()
+        onDeviceAiBridge = null
+        super.onDestroy()
     }
 }

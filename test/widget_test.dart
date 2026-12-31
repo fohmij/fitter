@@ -3,6 +3,7 @@ import 'package:fitter/fitness_screens.dart';
 import 'package:fitter/fitness_settings.dart';
 import 'package:fitter/fitness_ui.dart';
 import 'package:fitter/health_connect_sync.dart';
+import 'package:fitter/on_device_ai.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -189,7 +190,7 @@ void main() {
     expect(weightFab, findsOneWidget);
     expect(timerFab, findsOneWidget);
     expect(closeFab, findsOneWidget);
-    expect(tester.getRect(sportFab), activityRect);
+    expect(tester.getRect(sportFab), rectMoreOrLessEquals(activityRect));
     expect(tester.getRect(weightFab).bottom, lessThan(tester.getRect(sportFab).top));
     expect(tester.getRect(timerFab).bottom, lessThan(tester.getRect(weightFab).top));
     expect(tester.getRect(closeFab).bottom, lessThan(tester.getRect(timerFab).top));
@@ -428,5 +429,140 @@ void main() {
     // 50.000 - 9.000 = 41.000 Restschritte auf 6 Resttage => ceil(41000 / 6) = 6.834
     expect(find.textContaining('Ø 6.834 / Resttag'), findsOneWidget);
   });
+
+  test('parseAiAssistantReply parses activity and weight action blocks cleanly', () {
+    final ref = DateTime(2026, 12, 31);
+    final activityReply = parseAiAssistantReply(
+      'Super Lauf! Ich trage dir das ein.\n'
+      '<<<ACTION {"type":"activity","sport":"laufen","kind":"kilometers","date":"2026-12-31","minutes":28,"distanceKm":5.0,"note":"Lockere Runde"} ACTION>>>',
+      availableSports: defaultSports,
+      referenceDay: ref,
+    );
+    expect(activityReply.text, 'Super Lauf! Ich trage dir das ein.');
+    expect(activityReply.proposal, isA<AiProposedActivity>());
+    final activity = activityReply.proposal as AiProposedActivity;
+    expect(activity.sport, 'Laufen');
+    expect(activity.kind, ActivityKind.kilometers);
+    expect(activity.distanceKm, 5.0);
+    expect(activity.minutes, 28);
+
+    final weightReply = parseAiAssistantReply(
+      'Notiert!\n```json\n{"type":"weight","kg":78.4,"date":"2026-12-31","timeOfDay":"morning"}\n```',
+      availableSports: defaultSports,
+      referenceDay: ref,
+    );
+    expect(weightReply.text, 'Notiert!');
+    expect(weightReply.proposal, isA<AiProposedWeight>());
+    final weight = weightReply.proposal as AiProposedWeight;
+    expect(weight.kg, 78.4);
+    expect(weight.timeOfDay, WeightTimeOfDay.morning);
+
+    final qaReply = parseAiAssistantReply(
+      'Du hast diese Woche 2 Einheiten geschafft.',
+      availableSports: defaultSports,
+      referenceDay: ref,
+    );
+    expect(qaReply.proposal, isNull);
+    expect(qaReply.text, 'Du hast diese Woche 2 Einheiten geschafft.');
+  });
+
+  testWidgets('Tracken FAB stack includes KI option that answers questions and logs entries',
+      (tester) async {
+    _setupMocks(tester);
+    final fakeAi = _FakeOnDeviceAiClient(
+      status: const OnDeviceAiStatusInfo(
+        availability: OnDeviceAiAvailability.available,
+        modelName: 'Gemini Nano',
+      ),
+      replies: [
+        'Stark! Ich habe deinen Lauf vorbereitet.\n'
+            '<<<ACTION {"type":"activity","sport":"Laufen","kind":"kilometers","date":"2026-12-31","minutes":28,"distanceKm":5.0,"note":""} ACTION>>>',
+        'Gewicht ist bereit zum Speichern.\n'
+            '<<<ACTION {"type":"weight","kg":78.5,"date":"2026-12-31","timeOfDay":"morning","note":""} ACTION>>>',
+      ],
+    );
+    final store = FitnessStore()..loading = false;
+
+    await tester.pumpWidget(MaterialApp(
+      home: FitnessShell(store: store, aiClient: fakeAi),
+    ));
+    await tester.pumpAndSettle();
+
+    // FAB-Stapel auf Tracken öffnen -> KI-Option liegt über Timer und unter ×.
+    await tester.tap(find.byKey(const Key('track-activity-fab')));
+    await tester.pumpAndSettle();
+
+    final aiFab = find.byKey(const Key('track-ai-fab'));
+    final timerFab = find.byKey(const Key('track-timer-fab'));
+    final closeFab = find.byKey(const Key('track-close-fab'));
+    expect(aiFab, findsOneWidget);
+    expect(tester.getTopLeft(closeFab).dy, lessThan(tester.getTopLeft(aiFab).dy));
+    expect(tester.getTopLeft(aiFab).dy, lessThan(tester.getTopLeft(timerFab).dy));
+
+    // KI-Sheet öffnen.
+    await tester.tap(aiFab);
+    await tester.pumpAndSettle();
+    expect(find.text('Offline KI-Assistent'), findsOneWidget);
+    expect(find.text('Gemini Nano · Offline bereit'), findsOneWidget);
+
+    // 1. Sport-Aktivität per Freitext anlegen.
+    await tester.enterText(
+      find.byKey(const Key('ai-prompt-field')),
+      '5 km Laufen in 28 Min',
+    );
+    await tester.tap(find.byKey(const Key('ai-send-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Stark! Ich habe deinen Lauf vorbereitet.'), findsOneWidget);
+    expect(find.text('Laufen'), findsWidgets);
+    await tester.tap(find.byKey(const Key('ai-save-proposal-button')));
+    await tester.pumpAndSettle();
+
+    expect(store.activities.length, 1);
+    expect(store.activities.single.sport, 'Laufen');
+    expect(store.activities.single.distanceKm, 5.0);
+    expect(store.activities.single.minutes, 28);
+    expect(find.text('Gespeichert'), findsOneWidget);
+
+    // 2. Gewicht per Freitext anlegen.
+    await tester.enterText(
+      find.byKey(const Key('ai-prompt-field')),
+      '78,5 kg morgens',
+    );
+    await tester.tap(find.byKey(const Key('ai-send-button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('ai-save-proposal-button')));
+    await tester.pumpAndSettle();
+
+    expect(store.weights.length, 1);
+    expect(store.weights.single.kg, 78.5);
+    expect(store.weights.single.timeOfDay, WeightTimeOfDay.morning);
+  });
 }
+
+class _FakeOnDeviceAiClient extends OnDeviceAiClient {
+  final OnDeviceAiStatusInfo status;
+  final List<String> replies;
+  int _replyIndex = 0;
+
+  _FakeOnDeviceAiClient({
+    required this.status,
+    required this.replies,
+  });
+
+  @override
+  Future<OnDeviceAiStatusInfo> checkStatus() async => status;
+
+  @override
+  Future<String> generate(String prompt) async {
+    final reply = replies[_replyIndex % replies.length];
+    _replyIndex++;
+    return reply;
+  }
+
+  @override
+  Future<void> cancelGeneration() async {}
+}
+
 

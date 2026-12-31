@@ -11,6 +11,8 @@ import 'exercise_chart.dart';
 import 'interval_timer.dart';
 import 'challenge_timer.dart';
 import 'fitness_time.dart';
+import 'ai_assistant_sheet.dart';
+import 'on_device_ai.dart';
 
 Future<void> confirmDelete(BuildContext context, VoidCallback onDelete,
     {SportEntry? activity}) async {
@@ -48,7 +50,8 @@ Future<void> confirmDelete(BuildContext context, VoidCallback onDelete,
 
 class FitnessShell extends StatefulWidget {
   final FitnessStore store;
-  FitnessShell({super.key, required this.store});
+  final OnDeviceAiClient? aiClient;
+  FitnessShell({super.key, required this.store, this.aiClient});
   @override
   State<FitnessShell> createState() => _FitnessShellState();
 }
@@ -60,23 +63,28 @@ class _FitnessShellState extends State<FitnessShell>
   bool _trackMenuOpen = false;
   late final AnimationController _trackMenuController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 210),
+    duration: const Duration(milliseconds: 220),
     reverseDuration: const Duration(milliseconds: 150),
   );
   late final CurvedAnimation _weightFabAnim = CurvedAnimation(
     parent: _trackMenuController,
-    curve: const Interval(0.0, 0.65, curve: Curves.easeOutCubic),
-    reverseCurve: const Interval(0.0, 0.65, curve: Curves.easeInCubic),
+    curve: const Interval(0.0, 0.58, curve: Curves.easeOutCubic),
+    reverseCurve: const Interval(0.0, 0.58, curve: Curves.easeInCubic),
   );
   late final CurvedAnimation _timerFabAnim = CurvedAnimation(
     parent: _trackMenuController,
-    curve: const Interval(0.15, 0.82, curve: Curves.easeOutCubic),
-    reverseCurve: const Interval(0.15, 0.82, curve: Curves.easeInCubic),
+    curve: const Interval(0.12, 0.72, curve: Curves.easeOutCubic),
+    reverseCurve: const Interval(0.12, 0.72, curve: Curves.easeInCubic),
+  );
+  late final CurvedAnimation _aiFabAnim = CurvedAnimation(
+    parent: _trackMenuController,
+    curve: const Interval(0.24, 0.86, curve: Curves.easeOutCubic),
+    reverseCurve: const Interval(0.24, 0.86, curve: Curves.easeInCubic),
   );
   late final CurvedAnimation _closeFabAnim = CurvedAnimation(
     parent: _trackMenuController,
-    curve: const Interval(0.30, 1.0, curve: Curves.easeOutCubic),
-    reverseCurve: const Interval(0.30, 1.0, curve: Curves.easeInCubic),
+    curve: const Interval(0.36, 1.0, curve: Curves.easeOutCubic),
+    reverseCurve: const Interval(0.36, 1.0, curve: Curves.easeInCubic),
   );
   bool _editingProgressSections = false;
   int _progressWeightFocusRequest = 0;
@@ -105,6 +113,7 @@ class _FitnessShellState extends State<FitnessShell>
   void dispose() {
     widget.store.removeListener(_syncInitialTab);
     _closeFabAnim.dispose();
+    _aiFabAnim.dispose();
     _timerFabAnim.dispose();
     _weightFabAnim.dispose();
     _trackMenuController.dispose();
@@ -229,6 +238,23 @@ class _FitnessShellState extends State<FitnessShell>
     );
   }
 
+  void _openAiAssistant() {
+    showAiAssistantSheet(
+      context,
+      store: widget.store,
+      aiClient: widget.aiClient,
+      onActivitySaved: (savedDay) {
+        if (!mounted) return;
+        setState(() {
+          _selectedDate = dayOnly(savedDay);
+          _visibleWeek = startOfWeek(savedDay);
+          _visibleMonth = DateTime(savedDay.year, savedDay.month);
+          _calendarFocusRequest++;
+        });
+      },
+    );
+  }
+
   Widget _animatedTrackMenuItem(Animation<double> animation, Widget child) =>
       FadeTransition(
         opacity: animation,
@@ -280,6 +306,25 @@ class _FitnessShellState extends State<FitnessShell>
                       ),
                     ),
                     const SizedBox(height: 10),
+                    _animatedTrackMenuItem(
+                      _aiFabAnim,
+                      FloatingActionButton.extended(
+                        key: const Key('track-ai-fab'),
+                        heroTag: 'track-ai-fab',
+                        tooltip: 'Offline KI-Assistent öffnen',
+                        onPressed: () {
+                          _closeTrackMenu();
+                          _openAiAssistant();
+                        },
+                        backgroundColor: cardColor,
+                        foregroundColor: ink,
+                        elevation: 3,
+                        icon: const Icon(Icons.auto_awesome_rounded, color: accent),
+                        label: const Text('KI',
+                          style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     _animatedTrackMenuItem(
                       _timerFabAnim,
                       FloatingActionButton.extended(
