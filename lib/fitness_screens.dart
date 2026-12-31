@@ -2439,6 +2439,7 @@ class _ProgressPageState extends State<ProgressPage> {
     final goalProgress = goal != null ? (summary.sum / goal).clamp(0.0, 1.0) : 0.0;
     final goalPercent = goal != null ? ((summary.sum / goal) * 100).round() : 0;
     final goalReached = goal != null && summary.sum >= goal;
+    final remaining = goal != null ? math.max(0, goal - summary.sum) : 0;
     final primary = Theme.of(context).colorScheme.primary;
     return Material(
       color: cardColor,
@@ -2506,6 +2507,15 @@ class _ProgressPageState extends State<ProgressPage> {
                     valueColor: AlwaysStoppedAnimation<Color>(primary),
                   ),
                 ),
+                if (!goalReached) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    summary.remainingDays > 0
+                        ? 'Noch ${formatSteps(remaining)} Schritte · Ø ${formatSteps((remaining / summary.remainingDays).ceil())} / Resttag'
+                        : 'Noch ${formatSteps(remaining)} Schritte bis zum Ziel',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                ],
               ],
               const SizedBox(height: 15),
               for (final day in summary.days) ...[
@@ -3396,7 +3406,7 @@ class _StepsSummarySheetState extends State<_StepsSummarySheet> {
     final goalInvalid = goalText.isNotEmpty && goal == null;
     final periodLabel = _startWeekday == null
         ? 'Letzte 7 Tage'
-        : 'Ab ${weekdayNames[_startWeekday! - 1]}';
+        : 'Ab ${weekdayNames[_startWeekday! - 1]} (inkl.)';
     final rangeLabel =
         '${shortDate(summary.days.first)} – ${shortDate(summary.days.last)}';
     final primary = Theme.of(context).colorScheme.primary;
@@ -3510,7 +3520,7 @@ class _StepsSummarySheetState extends State<_StepsSummarySheet> {
             ),
           ),
           const SizedBox(height: 18),
-          Text('Summe berechnen ab',
+          Text('Summe berechnen ab (inkl. gewähltem Tag)',
             style: TextStyle(fontWeight: FontWeight.w800, color: ink, fontSize: 14)),
           const SizedBox(height: 8),
           Wrap(

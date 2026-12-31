@@ -1,6 +1,7 @@
 import 'package:fitter/fitness_data.dart';
 import 'package:fitter/fitness_screens.dart';
 import 'package:fitter/fitness_settings.dart';
+import 'package:fitter/fitness_ui.dart';
 import 'package:fitter/health_connect_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -397,12 +398,15 @@ void main() {
 
     expect(find.text('Schritte & Ziel'), findsOneWidget);
     expect(find.text('Durchschnitt'), findsOneWidget);
+    expect(find.text('Summe berechnen ab (inkl. gewähltem Tag)'), findsOneWidget);
 
-    final tuesdayChip = find.text('Dienstag');
-    await tester.ensureVisible(tuesdayChip);
+    final todayWeekdayName = weekdayNames[today.weekday - 1];
+    final startChip = find.text(todayWeekdayName);
+    await tester.ensureVisible(startChip);
     await tester.pumpAndSettle();
-    await tester.tap(tuesdayChip);
+    await tester.tap(startChip);
     await tester.pumpAndSettle();
+    expect(find.textContaining('Ab $todayWeekdayName (inkl.)'), findsOneWidget);
 
     final goalField = find.byKey(const Key('steps-goal-field'));
     await tester.ensureVisible(goalField);
@@ -417,10 +421,12 @@ void main() {
     await tester.tap(saveButton);
     await tester.pumpAndSettle();
 
-    expect(store.stepSumStartWeekday, DateTime.tuesday);
+    expect(store.stepSumStartWeekday, today.weekday);
     expect(store.stepPeriodGoal, 50000);
-    expect(find.textContaining('Ab Dienstag'), findsOneWidget);
+    expect(find.textContaining('Ab $todayWeekdayName'), findsOneWidget);
     expect(find.textContaining('/ 50.000'), findsOneWidget);
+    // 50.000 - 9.000 = 41.000 Restschritte auf 6 Resttage => ceil(41000 / 6) = 6.834
+    expect(find.textContaining('Ø 6.834 / Resttag'), findsOneWidget);
   });
 }
 
