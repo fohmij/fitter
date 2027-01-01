@@ -2524,11 +2524,7 @@ class _ProgressPageState extends State<ProgressPage> {
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        goalReached
-                            ? 'Ziel: ${formatSteps(goal)}'
-                            : summary.remainingDays > 0
-                                ? 'Ziel: ${formatSteps(goal)} · Noch ${formatSteps(remaining)} · Ø ${formatSteps((remaining / summary.remainingDays).ceil())}/Tag'
-                                : 'Ziel: ${formatSteps(goal)} · Noch ${formatSteps(remaining)}',
+                        'Ziel: ${formatSteps(goal)} · entspr. ${formatSteps(dailyTarget!)} /Tag',
                         maxLines: 1,
                         style: TextStyle(
                           color: muted,
@@ -2633,6 +2629,15 @@ class _ProgressPageState extends State<ProgressPage> {
                   ]);
                 }),
                 if (day != summary.days.last) const SizedBox(height: 9),
+              ],
+              if (goal != null && !goalReached) ...[
+                const SizedBox(height: 13),
+                Text(
+                  summary.remainingDays > 0
+                      ? 'Noch ${formatSteps(remaining)} Schritte · Ø ${formatSteps((remaining / summary.remainingDays).ceil())} / Resttag'
+                      : 'Noch ${formatSteps(remaining)} Schritte bis zum Ziel',
+                  style: TextStyle(color: muted, fontSize: 12),
+                ),
               ],
               if (store.healthStepsPerDay.isEmpty) ...[
                 const SizedBox(height: 13),

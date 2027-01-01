@@ -427,9 +427,11 @@ void main() {
     expect(store.stepSumStartWeekday, today.weekday);
     expect(store.stepPeriodGoal, 60000);
     expect(find.text('Seit inkl. $todayWeekdayName'), findsOneWidget);
-    // 60.000 - 9.000 = 51.000 Restschritte auf 6 Resttage => 8.500/Tag
-    expect(find.text('Ziel: 60.000 · Noch 51.000 · Ø 8.500/Tag'), findsOneWidget);
+    // 60.000 / 7 => ceil = 8.572 /Tag
+    expect(find.text('Ziel: 60.000 · entspr. 8.572 /Tag'), findsOneWidget);
     expect(find.text('15 %'), findsOneWidget);
+    // 60.000 - 9.000 = 51.000 Restschritte auf 6 Resttage => 8.500 / Resttag am Kartenende
+    expect(find.text('Noch 51.000 Schritte · Ø 8.500 / Resttag'), findsOneWidget);
     // Für alle 7 Balken gibt es den Soll-Strich in der Skala.
     for (var weekday = DateTime.monday; weekday <= DateTime.sunday; weekday++) {
       expect(find.byKey(Key('steps-daily-target-marker-$weekday')), findsOneWidget);
