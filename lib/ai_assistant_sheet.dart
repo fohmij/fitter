@@ -72,7 +72,8 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
     '5 km Laufen in 28 Min eintragen',
     '78,5 kg Gewicht heute morgens',
     'Wie lief meine Woche bisher?',
-    'Wie viele Schritte fehlen mir noch?',
+    'Was sind meine persönlichen Rekorde?',
+    'Wie war mein letzter Monat im Vergleich?',
   ];
 
   final TextEditingController _inputController = TextEditingController();
@@ -595,7 +596,7 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Frag mich zu deinen Trainings, Schritten oder deinem Gewicht – oder schreib einfach, was du eintragen möchtest.',
+            'Frag mich zu allen deinen lokalen Trainings, Rekorden, Vorlagen, Challenges, Schritten oder deinem Gewichtsverlauf – oder schreib einfach, was du eintragen möchtest.',
             style: TextStyle(color: muted, fontSize: 13.5, height: 1.45),
           ),
           const SizedBox(height: 14),

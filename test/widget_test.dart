@@ -621,6 +621,129 @@ void main() {
     expect(find.text('•'), findsOneWidget);
     expect(find.text('1.'), findsOneWidget);
   });
+
+  test('buildFitnessAiContext retrieves exact time-range, sport, record, and template data locally', () {
+    final ref = DateTime(2027, 1, 1);
+    final store = FitnessStore()
+      ..loading = false
+      ..activities = [
+        SportEntry(
+          id: 'a1',
+          sport: 'Laufen',
+          date: DateTime(2026, 11, 5),
+          minutes: 30,
+          distanceKm: 5.5,
+          kind: ActivityKind.kilometers,
+        ),
+        SportEntry(
+          id: 'a2',
+          sport: 'Laufen',
+          date: DateTime(2026, 11, 18),
+          minutes: 45,
+          distanceKm: 8.5,
+          kind: ActivityKind.kilometers,
+        ),
+        SportEntry(
+          id: 'a3',
+          sport: 'Fitness',
+          date: DateTime(2026, 12, 20),
+          minutes: 25,
+          kind: ActivityKind.sets,
+          exercise: 'Liegestütze',
+          sets: 3,
+          repetitions: 20,
+        ),
+      ]
+      ..healthStepsPerDay = {
+        '2026-11-05': 11000,
+        '2026-11-18': 9000,
+        '2027-01-01': 7500,
+      }
+      ..weights = [
+        WeightEntry(id: 'w1', date: DateTime(2026, 11, 1), kg: 81.0, timeOfDay: WeightTimeOfDay.morning),
+        WeightEntry(id: 'w2', date: DateTime(2026, 12, 31), kg: 78.5, timeOfDay: WeightTimeOfDay.morning),
+      ]
+      ..records = [
+        PersonalRecord(
+          id: 'r1',
+          title: '10 km Bestzeit',
+          category: 'Laufen',
+          sport: 'Laufen',
+          value: 49,
+          unit: 'Min.',
+          date: DateTime(2026, 10, 12),
+        ),
+      ]
+      ..workouts = const [
+        WorkoutTemplate(
+          id: 't1',
+          name: 'Ganzkörper',
+          sport: 'Fitness',
+          exercises: [WorkoutExercise(name: 'Liegestütze', sets: 3, reps: 15)],
+        ),
+      ]
+      ..challenges = [
+        ChallengeEntry(
+          id: 'c1',
+          title: '30 Tage Plank',
+          startedAt: DateTime.utc(2026, 12, 25),
+          durationMinutes: 30 * 24 * 60,
+        ),
+      ];
+
+    // 1. Zeitraum + Sportart: November 2026 + Laufen -> 2 Einheiten, 14 km, 75 Min., Ø 10.000 Schritte.
+    final novContext = buildFitnessAiContext(
+      store: store,
+      userMessage: 'Wie viele Kilometer bin ich im November gelaufen?',
+      referenceDay: ref,
+    );
+    expect(novContext, contains('Zeitraum „November 2026“'));
+    expect(novContext, contains('14 km'));
+    expect(novContext, contains('75 Min.'));
+    expect(novContext, contains('Sportart „Laufen“ (November 2026): 2 Einheiten'));
+    expect(novContext, contains('Ø 10.000/Tag'));
+    expect(novContext, contains('30 Tage Plank'));
+    expect(novContext, contains('Ganzkörper (Fitness)'));
+
+    // 2. Rekorde-Retrieval liefert manuelle und automatische Bestleistungen.
+    final recordsContext = buildFitnessAiContext(
+      store: store,
+      userMessage: 'Was sind meine persönlichen Rekorde?',
+      referenceDay: ref,
+    );
+    expect(recordsContext, contains('Alle Rekorde & Bestleistungen:'));
+    expect(recordsContext, contains('10 km Bestzeit'));
+    expect(recordsContext, contains('Meiste Wdh.: Liegestütze: 20 Wdh.'));
+
+    // 3. Workout-Vorlagen-Retrieval liefert Übungsdetails.
+    final workoutContext = buildFitnessAiContext(
+      store: store,
+      userMessage: 'Welche Workout-Vorlagen habe ich gespeichert?',
+      referenceDay: ref,
+    );
+    expect(workoutContext, contains('Gespeicherte Workout-Vorlagen:'));
+    expect(workoutContext, contains('Ganzkörper [Fitness]: Liegestütze (3×15)'));
+
+    // 4. Kontext-Limit bleibt auch bei großer Datenmenge sicher eingehalten.
+    store.activities = [
+      for (var i = 0; i < 200; i++)
+        SportEntry(
+          id: 'bulk_$i',
+          sport: 'Laufen',
+          date: DateTime(2026, 11, 1).add(Duration(days: i % 28)),
+          minutes: 30,
+          distanceKm: 5.0,
+          kind: ActivityKind.kilometers,
+          note: 'Langer Trainingseintrag Nummer $i mit vielen Details',
+        ),
+    ];
+    final capped = buildFitnessAiContext(
+      store: store,
+      userMessage: 'Zeig mir alle Details zu November, Laufen, Gewicht, Schritten, Rekorden, Vorlagen und Monatsvergleich',
+      referenceDay: ref,
+    );
+    expect(capped.length, lessThanOrEqualTo(5660));
+  });
 }
 
 class _FakeOnDeviceAiClient extends OnDeviceAiClient {
