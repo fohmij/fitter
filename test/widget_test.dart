@@ -392,13 +392,15 @@ void main() {
     await tester.ensureVisible(stepsCard);
     await tester.pumpAndSettle();
     expect(stepsCard, findsOneWidget);
-    expect(find.textContaining('Ø 7.500 / Tag'), findsOneWidget);
+    expect(find.text('Letzte 7 Tage'), findsOneWidget);
+    expect(find.text('15.000'), findsOneWidget);
 
     await tester.tap(stepsCard);
     await tester.pumpAndSettle();
 
     expect(find.text('Schritte & Ziel'), findsOneWidget);
     expect(find.text('Durchschnitt'), findsOneWidget);
+    expect(find.text('Ø 7.500'), findsOneWidget);
     expect(find.text('Summe berechnen ab (inkl. gewähltem Tag)'), findsOneWidget);
 
     final todayWeekdayName = weekdayNames[today.weekday - 1];
@@ -412,9 +414,9 @@ void main() {
     final goalField = find.byKey(const Key('steps-goal-field'));
     await tester.ensureVisible(goalField);
     await tester.pumpAndSettle();
-    await tester.enterText(goalField, '50000');
+    await tester.enterText(goalField, '60000');
     await tester.pumpAndSettle();
-    expect(find.textContaining('Zeitraumziel: 50.000 Schritte'), findsOneWidget);
+    expect(find.textContaining('Zeitraumziel: 60.000 Schritte'), findsOneWidget);
 
     final saveButton = find.byKey(const Key('steps-save-button'));
     await tester.ensureVisible(saveButton);
@@ -423,11 +425,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.stepSumStartWeekday, today.weekday);
-    expect(store.stepPeriodGoal, 50000);
-    expect(find.textContaining('Ab $todayWeekdayName'), findsOneWidget);
-    expect(find.textContaining('/ 50.000'), findsOneWidget);
-    // 50.000 - 9.000 = 41.000 Restschritte auf 6 Resttage => ceil(41000 / 6) = 6.834
-    expect(find.textContaining('Ø 6.834 / Resttag'), findsOneWidget);
+    expect(store.stepPeriodGoal, 60000);
+    expect(find.text('Seit inkl. $todayWeekdayName'), findsOneWidget);
+    // 60.000 / 7 => ceil = 8.572/Tag
+    expect(find.text('Ziel: 9.000 / 60.000 (8.572/Tag)'), findsOneWidget);
+    // 60.000 - 9.000 = 51.000 Restschritte auf 6 Resttage => 8.500/Resttag
+    expect(find.textContaining('Ø 8.500 / Resttag'), findsOneWidget);
+    // Für alle 7 Balken gibt es den Soll-Strich in der Skala.
+    for (var weekday = DateTime.monday; weekday <= DateTime.sunday; weekday++) {
+      expect(find.byKey(Key('steps-daily-target-marker-$weekday')), findsOneWidget);
+    }
   });
 
   test('parseAiAssistantReply parses activity and weight action blocks cleanly', () {

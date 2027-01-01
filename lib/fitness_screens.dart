@@ -2462,13 +2462,22 @@ class _ProgressPageState extends State<ProgressPage> {
     final store = widget.store;
     final today = dayOnly(DateTime.now());
     final summary = store.stepPeriodSummary(today);
-    final periodLabel = summary.startWeekday == null
+    final periodHeaderLabel = summary.startWeekday == null
         ? 'Letzte 7 Tage'
-        : 'Ab ${weekdayNames[summary.startWeekday! - 1]}';
+        : 'Seit inkl. ${weekdayNames[summary.startWeekday! - 1]}';
     final highest = summary.days
         .map((day) => day.isAfter(today) ? 0 : (store.stepsOn(day) ?? 0))
         .fold<int>(1, (maximum, value) => math.max(maximum, value));
     final goal = store.stepPeriodGoal;
+    final int? dailyTarget =
+        goal != null ? (goal / summary.days.length).ceil() : null;
+    // Wenn das Tages-Soll noch nicht erreicht/überschritten wurde, bleibt rechts
+    // vom Soll-Strich extra Platz (~18 %), damit die Markierung klar sichtbar ist.
+    final int scaleMax = dailyTarget == null
+        ? highest
+        : math.max(highest, (dailyTarget * 1.18).ceil());
+    final double? targetFraction =
+        dailyTarget != null ? (dailyTarget / scaleMax).clamp(0.0, 1.0) : null;
     final goalProgress = goal != null ? (summary.sum / goal).clamp(0.0, 1.0) : 0.0;
     final goalPercent = goal != null ? ((summary.sum / goal) * 100).round() : 0;
     final goalReached = goal != null && summary.sum >= goal;
@@ -2495,9 +2504,9 @@ class _ProgressPageState extends State<ProgressPage> {
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(store.healthStepsPerDay.isEmpty && !store.healthConnectEnabled
-                        ? 'Noch nicht verbunden' : 'Heute',
+                        ? 'Noch nicht verbunden' : periodHeaderLabel,
                       style: TextStyle(color: muted, fontSize: 12)),
-                    Text(store.stepsOn(today) == null ? '–' : formatSteps(store.stepsToday),
+                    Text(summary.daysWithData == 0 ? '–' : formatSteps(summary.sum),
                       style: TextStyle(fontSize: 29, fontWeight: FontWeight.w900,
                         color: ink)),
                   ])),
@@ -2507,23 +2516,14 @@ class _ProgressPageState extends State<ProgressPage> {
                   Icon(Icons.chevron_right_rounded, color: muted, size: 18),
                 ]),
               ]),
-              const SizedBox(height: 15),
-              Row(children: [
-                Expanded(child: Text('$periodLabel · ${formatSteps(summary.sum)} Schritte',
-                  style: TextStyle(fontWeight: FontWeight.w700, color: ink,
-                    fontSize: 13))),
-                const SizedBox(width: 8),
-                Text('Ø ${formatSteps(summary.average)} / Tag',
-                  style: TextStyle(color: muted, fontSize: 12,
-                    fontWeight: FontWeight.w600)),
-              ]),
               if (goal != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 14),
                 Row(children: [
                   Expanded(child: Text(
-                    'Ziel: ${formatSteps(summary.sum)} / ${formatSteps(goal)}',
+                    'Ziel: ${formatSteps(summary.sum)} / ${formatSteps(goal)} (${formatSteps(dailyTarget!)}/Tag)',
                     style: TextStyle(color: muted, fontSize: 12,
                       fontWeight: FontWeight.w600))),
+                  const SizedBox(width: 8),
                   Text(goalReached ? '$goalPercent % · Erreicht' : '$goalPercent %',
                     style: TextStyle(
                       color: goalReached ? primary : ink,
@@ -2556,6 +2556,7 @@ class _ProgressPageState extends State<ProgressPage> {
                   final isFuture = day.isAfter(today);
                   final daySteps = isFuture ? null : store.stepsOn(day);
                   final isToday = sameDay(day, today);
+                  final barValue = ((daySteps ?? 0) / scaleMax).clamp(0.0, 1.0);
                   return Row(children: [
                     SizedBox(width: 29, child: Text(weekdays[day.weekday - 1],
                       style: TextStyle(
@@ -2564,16 +2565,57 @@ class _ProgressPageState extends State<ProgressPage> {
                             : (isToday ? ink : muted),
                         fontSize: 12,
                         fontWeight: isToday ? FontWeight.w700 : FontWeight.normal))),
-                    Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: (daySteps ?? 0) / highest,
-                        minHeight: 8,
-                        backgroundColor: isFuture
-                            ? border.withValues(alpha: .55)
-                            : border,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          isToday ? ink : muted.withValues(alpha: .55)),
-                      ))),
+                    Expanded(
+                      child: SizedBox(
+                        height: 14,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final width = constraints.maxWidth;
+                            final markerLeft = targetFraction == null
+                                ? null
+                                : (width * targetFraction - 1.0)
+                                    .clamp(0.0, math.max(0.0, width - 2.0))
+                                    .toDouble();
+                            return Stack(
+                              alignment: Alignment.centerLeft,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: LinearProgressIndicator(
+                                    value: barValue,
+                                    minHeight: 8,
+                                    backgroundColor: isFuture
+                                        ? border.withValues(alpha: .55)
+                                        : border,
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      isToday
+                                          ? ink
+                                          : muted.withValues(alpha: .55),
+                                    ),
+                                  ),
+                                ),
+                                if (markerLeft != null)
+                                  Positioned(
+                                    left: markerLeft,
+                                    top: 0,
+                                    bottom: 0,
+                                    child: Container(
+                                      key: Key('steps-daily-target-marker-${day.weekday}'),
+                                      width: 2,
+                                      decoration: BoxDecoration(
+                                        color: primary.withValues(
+                                          alpha: isFuture ? 0.45 : 0.9,
+                                        ),
+                                        borderRadius: BorderRadius.circular(1),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ),
                     const SizedBox(width: 12),
                     SizedBox(width: 64, child: Text(daySteps == null
                         ? '–' : formatSteps(daySteps),
