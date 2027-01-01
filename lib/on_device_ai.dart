@@ -311,9 +311,6 @@ class OnDeviceAiClient {
 
 String _compactEntrySummary(SportEntry entry) {
   final parts = <String>[entry.sport];
-  if (entry.workoutName?.trim().isNotEmpty == true) {
-    parts.add(entry.workoutName!.trim());
-  }
   if (entry.exercise?.trim().isNotEmpty == true) {
     parts.add(entry.exercise!.trim());
   }
@@ -542,10 +539,6 @@ Set<String> _detectMentionedExercises(FitnessStore store, String queryLower) {
     ...store.activities
         .map((e) => e.exercise?.trim() ?? '')
         .where((name) => name.length >= 3),
-    ...store.activities
-        .map((e) => e.workoutName?.trim() ?? '')
-        .where((name) => name.length >= 3),
-    ...store.workouts.map((w) => w.name.trim()).where((name) => name.length >= 3),
     ...store.workouts
         .expand((w) => w.exercises.map((e) => e.name.trim()))
         .where((name) => name.length >= 3),
@@ -873,9 +866,7 @@ String buildFitnessAiContext({
   for (final exercise in mentionedExercises.take(3)) {
     final lower = exercise.toLowerCase();
     final matching = sortedActivities.where((e) {
-      final matchesName = (e.exercise?.toLowerCase() == lower) ||
-          (e.workoutName?.toLowerCase() == lower);
-      if (!matchesName) return false;
+      if (e.exercise?.toLowerCase() != lower) return false;
       return detectedRange == null || detectedRange.contains(e.date);
     }).toList();
     if (matching.isNotEmpty) {

@@ -746,6 +746,73 @@ void main() {
     );
     expect(capped.length, lessThanOrEqualTo(5660));
   });
+
+  testWidgets('Template names do not appear in tracker entries or ActivityRow',
+      (tester) async {
+    _setupMocks(tester);
+    final today = dayOnly(DateTime.now());
+    final store = FitnessStore()
+      ..loading = false
+      ..workouts = const [
+        WorkoutTemplate(
+          id: 'tpl1',
+          name: 'Oberkörper-Vorlage',
+          sport: 'Fitness',
+          exercises: [WorkoutExercise(name: 'Liegestütze', sets: 3, reps: 12)],
+        ),
+      ]
+      ..activities = [
+        // Älterer gespeicherter Eintrag mit vorhandenem workoutName.
+        SportEntry(
+          id: 'legacy1',
+          sport: 'Fitness',
+          date: today,
+          minutes: 20,
+          kind: ActivityKind.sets,
+          workoutName: 'Alte Vorlage',
+          exercise: 'Klimmzüge',
+          sets: 3,
+          repetitions: 8,
+        ),
+      ];
+
+    await tester.pumpWidget(MaterialApp(home: FitnessShell(store: store)));
+    await tester.pumpAndSettle();
+
+    // Auf Tracken darf der alte Vorlagenname nicht auftauchen, sondern die Übung.
+    expect(find.text('Klimmzüge'), findsOneWidget);
+    expect(find.text('Alte Vorlage'), findsNothing);
+
+    // Vorlage über Workouts-Tab per '+' protokollieren und Übung abändern.
+    await tester.tap(find.text('Workouts'));
+    await tester.pumpAndSettle();
+    final logBtn = find.byKey(const ValueKey('workout-log-tpl1'));
+    await tester.ensureVisible(logBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(logBtn);
+    await tester.pumpAndSettle();
+
+    final exerciseField = find.widgetWithText(TextField, 'Liegestütze');
+    expect(exerciseField, findsOneWidget);
+    await tester.enterText(exerciseField, 'Dips');
+    await tester.pumpAndSettle();
+
+    final saveBtn = find.text('Aktivität speichern');
+    await tester.ensureVisible(saveBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+
+    final logged = store.activities.firstWhere((e) => e.id != 'legacy1');
+    expect(logged.exercise, 'Dips');
+    expect(logged.workoutName, isNull);
+
+    // Zurück zu Tracken: 'Dips' wird angezeigt, 'Oberkörper-Vorlage' nicht.
+    await tester.tap(find.text('Tracken'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dips'), findsOneWidget);
+    expect(find.text('Oberkörper-Vorlage'), findsNothing);
+  });
 }
 
 class _FakeOnDeviceAiClient extends OnDeviceAiClient {

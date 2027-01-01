@@ -24,7 +24,8 @@ Future<void> confirmDelete(BuildContext context, VoidCallback onDelete,
             crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Folgende Aktivität wird gelöscht:'),
             const SizedBox(height: 12),
-            Text(activity.workoutName ?? activity.exercise ?? activity.sport,
+            Text(activity.exercise?.trim().isNotEmpty == true
+                ? activity.exercise!.trim() : activity.sport,
               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             const SizedBox(height: 4),
             Text('${activity.sport} · ${fullDate(activity.date)}',
@@ -32,10 +33,6 @@ Future<void> confirmDelete(BuildContext context, VoidCallback onDelete,
             const SizedBox(height: 4),
             Text(activitySummary(activity),
               style: const TextStyle(fontWeight: FontWeight.w600)),
-            if (activity.exercise != null && activity.workoutName != null) ...[
-              const SizedBox(height: 4),
-              Text('Übung: ${activity.exercise}', style: TextStyle(color: muted)),
-            ],
             const SizedBox(height: 14),
             const Text('Diese Aktion kann nicht rückgängig gemacht werden.'),
           ]),
@@ -818,7 +815,8 @@ class ActivityRow extends StatelessWidget {
       else SportBubble(sport: entry.sport),
       SizedBox(width: 12),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(entry.workoutName ?? entry.exercise ?? entry.sport,
+        Text(entry.exercise?.trim().isNotEmpty == true
+            ? entry.exercise!.trim() : entry.sport,
           style: TextStyle(fontWeight: emphasized ? FontWeight.w900 : FontWeight.w800,
             fontSize: emphasized ? 16 : 14,
             color: emphasized ? focusedText : ink)),
@@ -827,16 +825,6 @@ class ActivityRow extends StatelessWidget {
           style: TextStyle(color: emphasized ? focusedSecondary : muted,
             fontSize: emphasized ? 13 : 12,
             fontWeight: emphasized ? FontWeight.w600 : FontWeight.w400)),
-        if (entry.kind == ActivityKind.sets && entry.exercise != null &&
-            entry.workoutName != null &&
-            entry.exercise!.trim().toLowerCase() !=
-                entry.workoutName!.trim().toLowerCase()) ...[
-          SizedBox(height: 4),
-          Text(entry.exercise!, style: TextStyle(
-            color: emphasized ? focusedSecondary : muted,
-            fontSize: emphasized ? 13 : 12,
-            fontWeight: emphasized ? FontWeight.w600 : FontWeight.w400)),
-        ],
         if (entry.note.isNotEmpty) ...[
           SizedBox(height: 4),
           Text(entry.note, maxLines: 2, overflow: TextOverflow.ellipsis,
