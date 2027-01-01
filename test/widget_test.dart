@@ -505,7 +505,6 @@ void main() {
     expect(find.text('Offline KI-Assistent'), findsOneWidget);
     expect(find.text('Gemini Nano · Offline bereit'), findsOneWidget);
     expect(find.byKey(const Key('ai-offline-privacy-badge')), findsOneWidget);
-    expect(find.byKey(const Key('ai-privacy-card')), findsOneWidget);
     expect(find.text('100 % offline · Daten verlassen dein Gerät nicht'), findsOneWidget);
 
     // 1. Sport-Aktivität per Freitext anlegen.

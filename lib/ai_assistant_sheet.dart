@@ -590,55 +590,11 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
   }
 
   Widget _buildEmptyChat(bool ready) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final safeGreen = isDark ? const Color(0xFF6DD5A1) : const Color(0xFF1E8E5A);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            key: const Key('ai-privacy-card'),
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: safeGreen.withValues(alpha: isDark ? 0.14 : 0.09),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: safeGreen.withValues(alpha: 0.35)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.verified_user_outlined, color: safeGreen, size: 20),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Deine Daten bleiben sicher auf diesem Gerät',
-                        style: TextStyle(
-                          color: ink,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Alle Trainings-, Schritt-, Gewichts-, Rekord- und Workout-Daten werden ausschließlich lokal über Gemini Nano verarbeitet und niemals an einen Server gesendet.',
-                        style: TextStyle(
-                          color: muted,
-                          fontSize: 12,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
           Text(
             'Frag mich zu allen deinen lokalen Trainings, Rekorden, Vorlagen, Challenges, Schritten oder deinem Gewichtsverlauf – oder schreib einfach, was du eintragen möchtest.',
             style: TextStyle(color: muted, fontSize: 13.5, height: 1.45),
