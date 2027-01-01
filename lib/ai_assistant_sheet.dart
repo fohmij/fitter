@@ -590,11 +590,55 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
   }
 
   Widget _buildEmptyChat(bool ready) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final safeGreen = isDark ? const Color(0xFF6DD5A1) : const Color(0xFF1E8E5A);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Container(
+            key: const Key('ai-privacy-card'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: safeGreen.withValues(alpha: isDark ? 0.14 : 0.09),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: safeGreen.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.verified_user_outlined, color: safeGreen, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Deine Daten bleiben sicher auf diesem Gerät',
+                        style: TextStyle(
+                          color: ink,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Alle Trainings-, Schritt-, Gewichts-, Rekord- und Workout-Daten werden ausschließlich lokal über Gemini Nano verarbeitet und niemals an einen Server gesendet.',
+                        style: TextStyle(
+                          color: muted,
+                          fontSize: 12,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
           Text(
             'Frag mich zu allen deinen lokalen Trainings, Rekorden, Vorlagen, Challenges, Schritten oder deinem Gewichtsverlauf – oder schreib einfach, was du eintragen möchtest.',
             style: TextStyle(color: muted, fontSize: 13.5, height: 1.45),
@@ -630,55 +674,98 @@ class _AiAssistantSheetState extends State<AiAssistantSheet> {
   @override
   Widget build(BuildContext context) {
     final ready = _status.availability == OnDeviceAiAvailability.available;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final safeGreen = isDark ? const Color(0xFF6DD5A1) : const Color(0xFF1E8E5A);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 2, 12, 10),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: softBlue,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.auto_awesome_rounded,
-                    color: accent,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Offline KI-Assistent',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w900,
-                          color: ink,
-                        ),
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: softBlue,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      Text(
-                        _statusSubtitle(),
-                        style: TextStyle(color: muted, fontSize: 12),
+                      child: const Icon(
+                        Icons.auto_awesome_rounded,
+                        color: accent,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Offline KI-Assistent',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              color: ink,
+                            ),
+                          ),
+                          Text(
+                            _statusSubtitle(),
+                            style: TextStyle(color: muted, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_messages.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Chat leeren',
+                        icon: Icon(Icons.delete_outline_rounded, color: muted),
+                        onPressed: _generating
+                            ? null
+                            : () => setState(_messages.clear),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  key: const Key('ai-offline-privacy-badge'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: safeGreen.withValues(alpha: isDark ? 0.16 : 0.10),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: safeGreen.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.lock_outline_rounded,
+                        size: 14,
+                        color: safeGreen,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '100 % offline · Daten verlassen dein Gerät nicht',
+                          style: TextStyle(
+                            color: safeGreen,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
-                if (_messages.isNotEmpty)
-                  IconButton(
-                    tooltip: 'Chat leeren',
-                    icon: Icon(Icons.delete_outline_rounded, color: muted),
-                    onPressed: _generating
-                        ? null
-                        : () => setState(_messages.clear),
-                  ),
               ],
             ),
           ),
