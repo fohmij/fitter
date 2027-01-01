@@ -2519,10 +2519,25 @@ class _ProgressPageState extends State<ProgressPage> {
               if (goal != null) ...[
                 const SizedBox(height: 14),
                 Row(children: [
-                  Expanded(child: Text(
-                    'Ziel: ${formatSteps(summary.sum)} / ${formatSteps(goal)} (${formatSteps(dailyTarget!)}/Tag)',
-                    style: TextStyle(color: muted, fontSize: 12,
-                      fontWeight: FontWeight.w600))),
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        goalReached
+                            ? 'Ziel: ${formatSteps(goal)}'
+                            : summary.remainingDays > 0
+                                ? 'Ziel: ${formatSteps(goal)} · Noch ${formatSteps(remaining)} · Ø ${formatSteps((remaining / summary.remainingDays).ceil())}/Tag'
+                                : 'Ziel: ${formatSteps(goal)} · Noch ${formatSteps(remaining)}',
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   Text(goalReached ? '$goalPercent % · Erreicht' : '$goalPercent %',
                     style: TextStyle(
@@ -2540,15 +2555,6 @@ class _ProgressPageState extends State<ProgressPage> {
                     valueColor: AlwaysStoppedAnimation<Color>(primary),
                   ),
                 ),
-                if (!goalReached) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    summary.remainingDays > 0
-                        ? 'Noch ${formatSteps(remaining)} Schritte · Ø ${formatSteps((remaining / summary.remainingDays).ceil())} / Resttag'
-                        : 'Noch ${formatSteps(remaining)} Schritte bis zum Ziel',
-                    style: TextStyle(color: muted, fontSize: 12),
-                  ),
-                ],
               ],
               const SizedBox(height: 15),
               for (final day in summary.days) ...[
