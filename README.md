@@ -35,7 +35,7 @@ flutter run
 
 ## Funktionen
 
-- **Fortschritt** mit Wochenziel, aktiver/längster Streak, interaktiver Schritte-Karte (einstellbarer Start-Wochentag, Durchschnitt und Zeitraumziel), Challenge-Timern, Gewichtseinträgen inkl. Verlaufsdiagramm, Leistungsentwicklung und persönlichen Rekorden.
+- **Fortschritt** mit Wochenziel, aktiver/längster Streak, interaktiver Schritte-Karte (einstellbarer Start-Wochentag, Durchschnitt, Zeitraumziel und Resttage-Ø inkl./exkl. heute), Challenge-Timern, Gewichtseinträgen inkl. Verlaufsdiagramm, Leistungsentwicklung und persönlichen Rekorden.
 - **Tracken** mit Wochen- und Monatsansicht sowie ausklappbarem Schnellaktions-Stapel (**Sport**, **Gewicht**, **Timer**, **KI**) direkt über den „Aktivität“-Button – inklusive lokalem Offline-KI-Assistenten über Google ML Kit GenAI (Gemini Nano) mit regelbasiertem Zugriff auf alle lokalen Trainings-, Schritt-, Gewichts-, Rekord-, Vorlagen- und Challenge-Daten sowie Aktivitäts- und Gewichtseinträgen per Freitext.
 - **Workouts** erstellen und bearbeiten: „Neues Workout“ direkt oben, darunter alle Vorlagen nach Sportart in kompakten Karten gruppiert mit direktem `+`-Button zum Protokollieren.
 - **Einstellungen** kompakt ausklappbar – inklusive wählbarer Startseite nach dem Appstart, Design-Auswahl, Backup/Wiederherstellung, Intervall-Timer, Schnellzeiten, Health Connect und Sportarten.

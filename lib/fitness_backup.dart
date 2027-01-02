@@ -68,6 +68,7 @@ class FitnessBackup {
         'startTab',
         'stepSumStartWeekday',
         'stepPeriodGoal',
+        'stepRemainingIncludeToday',
       };
       for (final key in canonical.keys) {
         final value = canonical[key];

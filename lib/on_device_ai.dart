@@ -644,8 +644,11 @@ String buildFitnessAiContext({
     overview.write(', Ziel: ${formatSteps(store.stepPeriodGoal!)}');
     if (remaining > 0) {
       overview.write(' (noch ${formatSteps(remaining)}');
-      if (stepSummary.remainingDays > 0) {
-        final perDay = (remaining / stepSummary.remainingDays).ceil();
+      final remainingDays = stepSummary.remainingDaysFor(
+        includeToday: store.stepRemainingIncludeToday,
+      );
+      if (remainingDays > 0) {
+        final perDay = (remaining / remainingDays).ceil();
         overview.write(', Ø ${formatSteps(perDay)}/Resttag');
       }
       overview.write(')');

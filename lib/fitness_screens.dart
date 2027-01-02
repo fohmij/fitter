@@ -2632,12 +2632,17 @@ class _ProgressPageState extends State<ProgressPage> {
               ],
               if (goal != null && !goalReached) ...[
                 const SizedBox(height: 13),
-                Text(
-                  summary.remainingDays > 0
-                      ? 'Noch ${formatSteps(remaining)} Schritte · Ø ${formatSteps((remaining / summary.remainingDays).ceil())} / Resttag'
-                      : 'Noch ${formatSteps(remaining)} Schritte bis zum Ziel',
-                  style: TextStyle(color: muted, fontSize: 12),
-                ),
+                Builder(builder: (_) {
+                  final remainingDays = summary.remainingDaysFor(
+                    includeToday: store.stepRemainingIncludeToday,
+                  );
+                  return Text(
+                    remainingDays > 0
+                        ? 'Noch ${formatSteps(remaining)} Schritte · Ø ${formatSteps((remaining / remainingDays).ceil())} / Resttag'
+                        : 'Noch ${formatSteps(remaining)} Schritte bis zum Ziel',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  );
+                }),
               ],
               if (store.healthStepsPerDay.isEmpty) ...[
                 const SizedBox(height: 13),
@@ -3445,12 +3450,14 @@ class _StepsSummarySheet extends StatefulWidget {
 class _StepsSummarySheetState extends State<_StepsSummarySheet> {
   static const List<int> _quickGoals = [30000, 50000, 70000, 100000];
   int? _startWeekday;
+  late bool _remainingIncludeToday;
   late final TextEditingController _goalController;
 
   @override
   void initState() {
     super.initState();
     _startWeekday = widget.store.stepSumStartWeekday;
+    _remainingIncludeToday = widget.store.stepRemainingIncludeToday;
     _goalController = TextEditingController(
       text: widget.store.stepPeriodGoal?.toString() ?? '',
     );
@@ -3478,6 +3485,7 @@ class _StepsSummarySheetState extends State<_StepsSummarySheet> {
     widget.store.setStepSummarySettings(
       startWeekday: _startWeekday,
       periodGoal: goal,
+      remainingIncludeToday: _remainingIncludeToday,
     );
     Navigator.of(context).pop();
   }
@@ -3593,14 +3601,19 @@ class _StepsSummarySheetState extends State<_StepsSummarySheet> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Text(
-                    summary.sum >= goal
-                        ? 'Ziel erreicht (+${formatSteps(summary.sum - goal)} Schritte)'
-                        : summary.remainingDays > 0
-                            ? 'Noch ${formatSteps(remaining)} Schritte · Ø ${formatSteps((remaining / summary.remainingDays).ceil())} / Resttag'
-                            : 'Noch ${formatSteps(remaining)} Schritte bis zum Ziel',
-                    style: TextStyle(color: muted, fontSize: 12),
-                  ),
+                  Builder(builder: (_) {
+                    final remainingDays = summary.remainingDaysFor(
+                      includeToday: _remainingIncludeToday,
+                    );
+                    return Text(
+                      summary.sum >= goal
+                          ? 'Ziel erreicht (+${formatSteps(summary.sum - goal)} Schritte)'
+                          : remainingDays > 0
+                              ? 'Noch ${formatSteps(remaining)} Schritte · Ø ${formatSteps((remaining / remainingDays).ceil())} / Resttag'
+                              : 'Noch ${formatSteps(remaining)} Schritte bis zum Ziel',
+                      style: TextStyle(color: muted, fontSize: 12),
+                    );
+                  }),
                 ],
               ],
             ),
@@ -3662,7 +3675,21 @@ class _StepsSummarySheetState extends State<_StepsSummarySheet> {
                 ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
+          SwitchListTile.adaptive(
+            key: const Key('steps-remaining-include-today-toggle'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Resttage-Ø inkl. heute'),
+            subtitle: Text(
+              _remainingIncludeToday
+                  ? 'Aktueller Tag wird bei den Resttagen mitgezählt'
+                  : 'Aktueller Tag wird bei den Resttagen nicht mitgezählt',
+            ),
+            value: _remainingIncludeToday,
+            onChanged: (value) =>
+                setState(() => _remainingIncludeToday = value),
+          ),
+          const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
             child: FilledButton(

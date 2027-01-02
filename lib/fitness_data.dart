@@ -342,6 +342,9 @@ class StepPeriodSummary {
   });
 
   int get remainingDays => days.length - elapsedDays.length;
+
+  int remainingDaysFor({bool includeToday = false}) =>
+      remainingDays + (includeToday ? 1 : 0);
 }
 
 class FitnessStore extends ChangeNotifier {
@@ -437,6 +440,8 @@ class FitnessStore extends ChangeNotifier {
   int? stepSumStartWeekday;
   /// Optionales Gesamtziel (Schritte) für den gewählten Zeitraum.
   int? stepPeriodGoal;
+  /// Ob der aktuelle Tag beim Durchschnitt pro Resttag mitgezählt wird.
+  bool stepRemainingIncludeToday = false;
   final HealthConnectReader _healthReader;
 
   int? stepsOn(DateTime day) => healthStepsPerDay[healthDayKey(day)];
@@ -499,7 +504,11 @@ class FitnessStore extends ChangeNotifier {
         referenceDay: referenceDay,
       );
 
-  void setStepSummarySettings({int? startWeekday, int? periodGoal}) {
+  void setStepSummarySettings({
+    int? startWeekday,
+    int? periodGoal,
+    bool? remainingIncludeToday,
+  }) {
     final validWeekday = startWeekday != null &&
             startWeekday >= DateTime.monday &&
             startWeekday <= DateTime.sunday
@@ -510,11 +519,16 @@ class FitnessStore extends ChangeNotifier {
             periodGoal <= 10000000
         ? periodGoal
         : null;
-    if (validWeekday == stepSumStartWeekday && validGoal == stepPeriodGoal) {
+    final nextIncludeToday =
+        remainingIncludeToday ?? stepRemainingIncludeToday;
+    if (validWeekday == stepSumStartWeekday &&
+        validGoal == stepPeriodGoal &&
+        nextIncludeToday == stepRemainingIncludeToday) {
       return;
     }
     stepSumStartWeekday = validWeekday;
     stepPeriodGoal = validGoal;
+    stepRemainingIncludeToday = nextIncludeToday;
     _commit();
   }
 
@@ -589,6 +603,7 @@ class FitnessStore extends ChangeNotifier {
             savedStepGoal <= 10000000
         ? savedStepGoal
         : null;
+    stepRemainingIncludeToday = j['stepRemainingIncludeToday'] == true;
     hiddenProgressSections = (j['hiddenProgressSections'] as List? ?? [])
         .whereType<String>()
         .where(defaultProgressSectionOrder.contains).toSet();
@@ -744,6 +759,7 @@ class FitnessStore extends ChangeNotifier {
       'healthLastSyncAt': healthLastSyncAt?.toIso8601String(),
       'stepSumStartWeekday': stepSumStartWeekday,
       'stepPeriodGoal': stepPeriodGoal,
+      'stepRemainingIncludeToday': stepRemainingIncludeToday,
       'appearance': appearance.name,
       'startTab': startTab.name,
       'customSports': customSports,

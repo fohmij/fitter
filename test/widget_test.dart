@@ -350,6 +350,8 @@ void main() {
     expect(rolling.daysWithData, 4);
     expect(rolling.average, 8500);
     expect(rolling.remainingDays, 0);
+    expect(rolling.remainingDaysFor(includeToday: false), 0);
+    expect(rolling.remainingDaysFor(includeToday: true), 1);
 
     final fromTuesday = store.stepPeriodSummaryFor(
       startWeekday: DateTime.tuesday,
@@ -359,6 +361,8 @@ void main() {
     expect(fromTuesday.days.last, DateTime(2027, 1, 4));
     expect(fromTuesday.elapsedDays.length, 3);
     expect(fromTuesday.remainingDays, 4);
+    expect(fromTuesday.remainingDaysFor(includeToday: false), 4);
+    expect(fromTuesday.remainingDaysFor(includeToday: true), 5);
     expect(fromTuesday.sum, 24000);
     expect(fromTuesday.average, 8000);
   });
@@ -426,6 +430,7 @@ void main() {
 
     expect(store.stepSumStartWeekday, today.weekday);
     expect(store.stepPeriodGoal, 60000);
+    expect(store.stepRemainingIncludeToday, isFalse);
     expect(find.text('Seit inkl. $todayWeekdayName'), findsOneWidget);
     // 60.000 / 7 => ceil = 8.572 /Tag
     expect(find.text('Ziel: 60.000 · entspr. 8.572 /Tag'), findsOneWidget);
@@ -436,6 +441,25 @@ void main() {
     for (var weekday = DateTime.monday; weekday <= DateTime.sunday; weekday++) {
       expect(find.byKey(Key('steps-daily-target-marker-$weekday')), findsOneWidget);
     }
+
+    // Toggle „Resttage-Ø inkl. heute“ aktivieren: 51.000 / 7 => ceil = 7.286 / Resttag
+    await tester.tap(stepsCard);
+    await tester.pumpAndSettle();
+    final includeTodayToggle =
+        find.byKey(const Key('steps-remaining-include-today-toggle'));
+    await tester.ensureVisible(includeTodayToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(includeTodayToggle);
+    await tester.pumpAndSettle();
+    expect(find.text('Noch 51.000 Schritte · Ø 7.286 / Resttag'), findsOneWidget);
+
+    await tester.ensureVisible(saveButton);
+    await tester.pumpAndSettle();
+    await tester.tap(saveButton);
+    await tester.pumpAndSettle();
+
+    expect(store.stepRemainingIncludeToday, isTrue);
+    expect(find.text('Noch 51.000 Schritte · Ø 7.286 / Resttag'), findsOneWidget);
   });
 
   test('parseAiAssistantReply parses activity and weight action blocks cleanly', () {
